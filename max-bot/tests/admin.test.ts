@@ -65,7 +65,10 @@ test("tryHandleAdminCommand accepts only known admin commands", async () => {
     isAdmin: async () => true
   } as any;
 
-  assert.equal(await tryHandleAdminCommand({} as any, { update_type: "bot_started" }, backend), false);
+  assert.equal(
+    await tryHandleAdminCommand({} as any, { update_type: "bot_started" }, backend),
+    false
+  );
   assert.equal(
     await tryHandleAdminCommand(
       {} as any,
