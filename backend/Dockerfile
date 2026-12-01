@@ -8,11 +8,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates nodejs npm \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+COPY doc_preparing/package.json doc_preparing/package-lock.json /app/doc_preparing/
+RUN cd /app/doc_preparing && npm ci --omit=dev
 
 COPY backend /app/backend
 COPY prompts /app/prompts

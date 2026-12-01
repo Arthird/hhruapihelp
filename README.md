@@ -24,7 +24,10 @@
   вопросы о переписке отвечаются без RAG;
 - long polling MAX без webhook и белого IP;
 - отправка длинных ответов частями до 4000 символов и многострочного кода отдельным файлом;
-- команды `/start`, `/help`, `/clear`.
+- команды `/start`, `/help`, `/clear`;
+- административные команды `/sync`, `/sync_status`, `/admin_add`, `/admin_remove` и
+  `/admin_list`;
+- автоматическая загрузка актуального OpenAPI HH и фоновое обновление pgvector-индекса.
 
 ## Архитектура
 
@@ -42,7 +45,8 @@ MAX API  ◄── long polling ──  max-bot (TypeScript)
 
 ## Быстрый запуск
 
-1. Скопируйте пример окружения и заполните секреты:
+1. Скопируйте пример окружения, заполните секреты и укажите свой MAX user ID в
+   `MAX_ADMIN_USER_IDS`:
 
    ```bash
    cp .env.example .env
@@ -67,11 +71,8 @@ MAX API  ◄── long polling ──  max-bot (TypeScript)
    docker compose exec backend python -m backend.scripts.smoke_llm
    ```
 
-5. Постройте индекс документации:
-
-   ```bash
-   docker compose exec backend python -m backend.scripts.sync_knowledge
-   ```
+5. Индекс документации скачивается и строится автоматически при старте backend. Проверяйте
+   готовность через `/health`; после первичной индексации сервис станет healthy.
 
 6. Проверьте состояние:
 
@@ -136,6 +137,7 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 | `MAX_BOT_API_KEY`         |          да | Токен бота MAX из бизнес-кабинета.                                                              | `1234567890:AA...`                                               |
 | `MAX_API_BASE_URL`        |          да | Базовый URL MAX Bot API. Разрешён только актуальный `platform-api2`.                            | `https://platform-api2.max.ru`                                   |
 | `MAX_ROOT_CA_PATH`        |          да | Путь к корневому CA Минцифры внутри контейнера `max-bot`.                                       | `/app/certs/russian_trusted_root_ca.pem`                         |
+| `MAX_ADMIN_USER_IDS`      |          да | Глобальные bootstrap-администраторы через запятую.                                              | `123456789,987654321`                                            |
 | `BACKEND_BASE_URL`        |          да | Адрес backend для `max-bot`; в compose переопределяется на `http://backend:8000`.               | `http://backend:8000`                                            |
 | `INTERNAL_API_TOKEN`      |          да | Длинный случайный токен для запросов `max-bot → backend`.                                       | `change-me-long-random-value`                                    |
 | `BACKEND_TIMEOUT_SECONDS` |         нет | Таймаут вызова backend, секунды.                                                                | `60`                                                             |
@@ -152,8 +154,12 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 | `EMBEDDING_MODEL_NAME`    |          да | Модель эмбеддингов для документов. Для запросов автоматически используется `text-search-query`. | `text-search-doc`                                                |
 | `EMBEDDING_DIM`           |          да | Размерность эмбеддингов. Для `text-search-doc/query` — `256`.                                   | `256`                                                            |
 | `EMBEDDING_API_BASE`      |         нет | OpenAI-совместимый endpoint, если используется не Yandex-модель эмбеддингов.                    | `https://ai.api.cloud.yandex.net/v1`                             |
-| `KNOWLEDGE_PATH`          |         нет | Путь к рабочей копии документации для индексации.                                               | `backend/data/hh_api.md`                                         |
-| `KNOWLEDGE_SOURCE_PATH`   |         нет | Исходный подготовленный файл, который копируется перед индексацией.                             | `doc_preparing/output/openapi.md`                                |
+| `HH_OPENAPI_URL`          |         нет | Официальный URL OpenAPI спецификации HH.                                                         | `https://api.hh.ru/openapi/specification/public`                  |
+| `KNOWLEDGE_INPUT_PATH`    |         нет | Runtime-копия скачанного OpenAPI YAML.                                                           | `/app/runtime/knowledge/openapi.yml`                             |
+| `KNOWLEDGE_SOURCE_PATH`   |         нет | Runtime-копия Markdown после Widdershins.                                                       | `/app/runtime/knowledge/openapi.md`                              |
+| `KNOWLEDGE_PATH`          |         нет | Рабочая Markdown-копия для чанкинга и индексации.                                                | `/app/runtime/knowledge/hh_api.md`                               |
+| `WIDDERSHINS_BIN`         |         нет | Исполняемый файл Widdershins в backend-контейнере.                                               | `/app/doc_preparing/node_modules/.bin/widdershins`                |
+| `KNOWLEDGE_REFRESH_TIMEOUT_SECONDS` | нет | Таймаут скачивания и конвертации, секунды.                                                | `120`                                                            |
 | `PROMPT_PATH`             |         нет | Начальный системный промпт.                                                                     | `prompts/initial.md`                                             |
 | `RAG_TOP_K`               |         нет | Сколько чанков передавать модели.                                                               | `5`                                                              |
 | `RAG_CHUNK_SIZE`          |         нет | Максимальный размер чанка в символах.                                                           | `1200`                                                           |
@@ -169,23 +175,24 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 
 ## Индексация документации
 
-Индексатор использует подготовленный файл `doc_preparing/output/openapi.md` и перед
-индексацией копирует его в `backend/data/hh_api.md`. Это делает backend независимым от
-скрипта подготовки документации.
+Backend скачивает актуальный YAML с `HH_OPENAPI_URL` при каждом старте, конвертирует его
+Widdershins в Markdown и хранит runtime-копии в Docker volume `knowledge_runtime`. Если
+checksum Markdown изменился, новая версия строится в отдельной pgvector-таблице и
+активируется только после успешного smoke retrieval. Подробности импорта:
+`docs/doc_import_explanation.md`.
 
-```bash
-docker compose exec backend python -m backend.scripts.sync_knowledge
-```
+Команда администратора `/sync` запускает тот же конвейер в фоне, `/sync_status` показывает
+этап, checksum и версию знаний. Bootstrap-администраторы задаются в `MAX_ADMIN_USER_IDS`;
+они не удаляются командой. Остальных админов можно добавлять и удалять по числовому MAX
+user ID.
 
-Повторный запуск с тем же checksum и той же моделью эмбеддингов ничего не перестраивает.
-Принудительная переиндексация создаёт новую версию даже для неизменённого файла:
+Первичная индексация запускается автоматически при старте backend. Ручной запуск того же
+процесса доступен через административную команду `/sync`. Команда ожидает только запуска
+фоновой задачи; результат проверяется через `/sync_status`.
 
-```bash
-docker compose exec backend python -m backend.scripts.sync_knowledge --force
-```
-
-Индексатор создаёт новую версию знаний, проверяет retrieval smoke-запросом, затем
-переключает активную версию. Старая версия остаётся в БД со статусом `superseded`.
+Принудительная переиндексация неизменённого Markdown в текущем API не выполняется: новая
+версия создаётся при изменении checksum или модели эмбеддингов. Старая версия остаётся в
+БД со статусом `superseded`.
 
 Первичная индексация 2547 чанков занимает несколько минут: embeddings вызываются
 последовательно с ограничением около 8 запросов/с и retry на `RESOURCE_EXHAUSTED`.
@@ -229,6 +236,19 @@ POST /internal/v1/updates/<url-encoded-key>/delivered
 Повторный update с тем же ключом возвращает сохранённый ответ, включая `attachments`,
 пока доставка не подтверждена, и `reply: null` после подтверждения. Модель повторно не
 вызывается.
+
+Административные методы требуют `INTERNAL_API_TOKEN` и `actor_max_user_id` действующего
+администратора:
+
+```http
+GET    /internal/v1/admins?actor_max_user_id=<id>
+GET    /internal/v1/admins/status?max_user_id=<id>
+POST   /internal/v1/admins
+DELETE /internal/v1/admins/<id>?actor_max_user_id=<id>
+POST   /internal/v1/admins/commands/ack
+POST   /internal/v1/knowledge/refresh?actor_max_user_id=<id>
+GET    /internal/v1/knowledge/status?actor_max_user_id=<id>
+```
 
 ## Ограничения MAX и принятые меры
 

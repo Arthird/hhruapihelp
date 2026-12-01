@@ -36,9 +36,11 @@ class UpdateService:
         *,
         settings: Settings,
         agent_factory: Any,
+        knowledge_sync: Any | None = None,
     ) -> None:
         self._settings = settings
         self._agent_factory = agent_factory
+        self._knowledge_sync = knowledge_sync
 
     async def process(
         self,
@@ -275,16 +277,46 @@ class UpdateService:
         question: str,
     ) -> UpdateResult:
         command = question.split(maxsplit=1)[0].lower()
+        is_admin = await repo.is_admin(session, conversation.user.max_user_id)
         if command in {"/start", "/help"}:
-            text = (
-                "Я помогаю с API HH.ru: методы, параметры, ошибки и примеры кода. "
-                "Очистить контекст: /clear."
-            )
+            lines = [
+                "Я помогаю с API HH.ru: методы, параметры, ошибки и примеры кода.",
+                "Очистить контекст: /clear.",
+            ]
+            if is_admin:
+                lines.extend(
+                    [
+                        "",
+                        "Администратору доступно:",
+                        "/sync — запустить обновление базы знаний.",
+                        "/sync_status — проверить состояние обновления.",
+                        "/admin_list — показать администраторов.",
+                        "/admin_add <max_user_id> — добавить администратора.",
+                        "/admin_remove <max_user_id> — удалить администратора.",
+                    ]
+                )
+            text = "\n".join(lines)
         elif command == "/clear":
             await repo.close_active_conversations(
                 session, chat_id=chat.id, user_id=conversation.user_id, reason="command"
             )
             text = "Контекст очищен. Задайте новый вопрос."
+        elif command in {
+            "/sync",
+            "/sync_status",
+            "/admin_list",
+            "/admin_add",
+            "/admin_remove",
+        }:
+            if not is_admin:
+                text = "Недостаточно прав."
+            else:
+                text = await self._handle_admin_command(
+                    session,
+                    conversation,
+                    command,
+                    question,
+                )
         else:
             text = "Неизвестная команда. Доступны /start, /help и /clear."
         outbound = await repo.add_outbound_message(
@@ -299,6 +331,88 @@ class UpdateService:
             reply_text=text,
         )
         return UpdateResult(reply=Reply(text=text))
+
+    async def _handle_admin_command(
+        self,
+        session: AsyncSession,
+        conversation: repo.Conversation,
+        command: str,
+        question: str,
+    ) -> str:
+        if command == "/admin_list":
+            admins = await repo.list_admins(session)
+            lines = ["Администраторы:"]
+            for admin in admins:
+                suffix = " (bootstrap)" if admin.is_bootstrap else ""
+                lines.append(f"{admin.max_user_id}{suffix}")
+            return "\n".join(lines)
+
+        if command == "/sync_status":
+            job = await repo.get_latest_knowledge_refresh_job(session)
+            if job is None:
+                return "Обновлений знаний ещё не было."
+            lines = [
+                f"Статус: {job.status}",
+                f"Этап: {job.stage}",
+                f"Попытка: {job.attempt}",
+                f"Запуск: {job.trigger}",
+            ]
+            if job.yaml_sha256:
+                lines.append(f"YAML SHA-256: {job.yaml_sha256}")
+            if job.markdown_sha256:
+                lines.append(f"Markdown SHA-256: {job.markdown_sha256}")
+            if job.previous_version_id is not None:
+                lines.append(f"Предыдущая версия: {job.previous_version_id}")
+            if job.new_version_id is not None:
+                lines.append(f"Новая версия: {job.new_version_id}")
+            if job.started_at is not None:
+                lines.append(f"Начало: {job.started_at:%Y-%m-%d %H:%M:%S UTC}")
+            if job.finished_at is not None:
+                lines.append(f"Завершение: {job.finished_at:%Y-%m-%d %H:%M:%S UTC}")
+            if job.error_code:
+                lines.append(f"Ошибка: {job.error_code}")
+            return "\n".join(lines)
+
+        if command in {"/admin_add", "/admin_remove"}:
+            parts = question.split(maxsplit=1)
+            if len(parts) != 2:
+                return f"Использование: {command} <max_user_id>"
+            try:
+                max_user_id = int(parts[1].strip())
+            except ValueError:
+                return "MAX user ID должен быть целым положительным числом."
+            if max_user_id <= 0:
+                return "MAX user ID должен быть целым положительным числом."
+            if command == "/admin_add":
+                try:
+                    await repo.add_admin(
+                        session,
+                        max_user_id=max_user_id,
+                        created_by_max_user_id=conversation.user.max_user_id,
+                    )
+                except ValueError:
+                    return "Этот пользователь уже администратор."
+                return f"Администратор {max_user_id} добавлен."
+            try:
+                removed = await repo.remove_admin(session, max_user_id=max_user_id)
+            except ValueError as exc:
+                return str(exc)
+            return (
+                f"Администратор {max_user_id} удалён."
+                if removed
+                else "Администратор с таким MAX user ID не найден."
+            )
+
+        if self._knowledge_sync is None:
+            return "Фоновый сервис знаний недоступен."
+        if command == "/sync":
+            started, job_id = await self._knowledge_sync.start(trigger="command")
+            return (
+                f"Обновление знаний запущено. Job ID: {job_id}. Проверить состояние: /sync_status."
+                if started
+                else f"Обновление уже выполняется. Job ID: {job_id}. Проверить: /sync_status."
+            )
+        return "Состояние обновления временно недоступно."
 
     async def _handle_callback(
         self,

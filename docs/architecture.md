@@ -91,21 +91,26 @@ Backend при повторном запросе с тем же ключом в�
 
 ### 2.4. Обновление базы знаний
 
-1. `doc_preparing/output/openapi.md` пересобирается скриптом подготовки.
-2. `sync_knowledge.py` считает SHA-256 и сравнивает с активной `knowledge_versions`.
-3. При изменении файл копируется в `backend/data/hh_api.md`.
-4. Документ разбивается на чанки по разделам и эндпоинтам; `section` и `endpoint`
-   включаются в embedding-текст, чтобы различать похожие методы.
-5. LlamaIndex строит векторы в новой версии индекса.
-6. Выполняется smoke-retrieval на наборе контрольных вопросов.
-7. Новая версия становится активной, старая помечается `superseded`.
+1. Backend при каждом старте скачивает YAML с официального `HH_OPENAPI_URL` и сохраняет его
+   в runtime volume.
+2. Widdershins преобразует YAML в Markdown; checksum YAML и Markdown фиксируются отдельно.
+3. Если Markdown и модель эмбеддингов совпадают с активной версией, переиндексация не
+   выполняется.
+4. При изменении документ разбивается на чанки по разделам и эндпоинтам; `section` и
+   `endpoint` включаются в embedding-текст.
+5. LlamaIndex строит векторы в отдельной таблице, затем выполняется smoke-retrieval.
+6. Новая версия активируется только после успешной проверки; при ошибке старая версия
+   остаётся активной.
 
-`--force` создаёт новую версию даже при неизменном SHA-256. Поэтому уникальность
-`knowledge_versions` ограничена только одним активным индексом, а не парой
-`source_sha256 + embedding_model`.
+Фоновое обновление координируется PostgreSQL advisory lock и записью
+`knowledge_refresh_jobs`. При старте задача не блокирует обслуживание запросов, если
+активный индекс уже существует. При ошибке выполняются три попытки с backoff; после
+исчерпания попыток `/sync_status` показывает безопасный код ошибки.
 
-Индексация не должна происходить при старте API: это отдельная команда, чтобы не замедлять
-запуск и не блокировать обработку сообщений.
+Административная команда `/sync` запускает тот же сервис через внутренний API, а
+`/sync_status` читает состояние последней задачи из PostgreSQL. `max-bot` проверяет роль
+через `/internal/v1/admins/status`, поэтому админ-команды могут обрабатываться транспортом
+без передачи пользовательского текста в LLM. Автоматических рассылок в MAX нет.
 
 ## 3. Модель данных
 
@@ -124,6 +129,18 @@ Backend при повторном запросе с тем же ключом в�
 | `last_seen_at` | timestamptz | not null | Последняя активность |
 
 Индекс: `unique(max_user_id)`.
+
+### 3.1.1. `admins`
+
+| Поле | Тип | Ограничения | Назначение |
+|---|---|---|---|
+| `max_user_id` | bigint PK | not null | Глобальный MAX user ID администратора |
+| `is_bootstrap` | boolean | not null | Назначен из `MAX_ADMIN_USER_IDS`, нельзя удалить командой |
+| `created_by_max_user_id` | bigint | nullable | Кто добавил администратора |
+| `created_at` | timestamptz | not null | Время назначения |
+
+Первый администратор задаётся через `.env`. Backend при каждом старте восстанавливает
+bootstrap-записи и не позволяет обычной командой удалить их или последнего администратора.
 
 ### 3.2. `max_chats`
 
@@ -248,7 +265,8 @@ Backend при повторном запросе с тем же ключом в�
 |---|---|---|---|
 | `id` | bigint PK | identity | Внутренний id |
 | `source_path` | varchar(512) | not null | Исходный файл |
-| `source_sha256` | varchar(64) | not null | Checksum |
+| `source_sha256` | varchar(64) | not null | Checksum сгенерированного Markdown |
+| `source_yaml_sha256` | varchar(64) | nullable | Checksum исходного YAML |
 | `embedding_model` | varchar(255) | not null | Модель эмбеддингов |
 | `embedding_dim` | integer | not null | Размерность |
 | `chunk_count` | integer | not null | Количество чанков |
@@ -258,8 +276,28 @@ Backend при повторном запросе с тем же ключом в�
 | `activated_at` | timestamptz | nullable | Активация |
 
 Ограничение: только одна запись со `status = 'active'` (partial unique index). Пара
-`source_sha256 + embedding_model` индексируется, но не уникальна: принудительная
-переиндексация того же файла создаёт новую версию.
+`source_sha256 + embedding_model` индексируется, но не уникальна.
+
+### 3.9. `knowledge_refresh_jobs`
+
+| Поле | Тип | Ограничения | Назначение |
+|---|---|---|---|
+| `id` | bigint PK | identity | Внутренний id |
+| `trigger` | varchar(16) | not null | `startup`, `command`, `retry` |
+| `status` | varchar(16) | not null | `queued`, `running`, `succeeded`, `failed`, `interrupted` |
+| `stage` | varchar(32) | not null | `downloading`, `converting`, `indexing`, `activated` |
+| `attempt` | integer | not null | Номер попытки |
+| `actor_max_user_id` | bigint | nullable | Администратор, запустивший команду |
+| `yaml_sha256` | varchar(64) | nullable | Checksum YAML |
+| `markdown_sha256` | varchar(64) | nullable | Checksum Markdown |
+| `previous_version_id` | bigint FK | nullable | Версия до обновления |
+| `new_version_id` | bigint FK | nullable | Построенная версия |
+| `error_code` | varchar(64) | nullable | Безопасный код ошибки |
+| `started_at` | timestamptz | not null | Время запуска |
+| `finished_at` | timestamptz | nullable | Время завершения |
+
+В таблице сохраняется последняя и текущая задачи. После рестарта незавершённые записи
+помечаются `interrupted`, а состояние остаётся доступным через `/sync_status`.
 
 ## 4. RAG-контракт
 
@@ -366,11 +404,36 @@ Metadata обязательна для диагностики: разработ�
 Закрывает активный диалог по `chat_id` и `user_id`, возвращает число закрытых диалогов:
 `{"closed": 1}`.
 
+### Администраторы и обновление знаний
+
+Все методы защищены `INTERNAL_API_TOKEN`. Проверка роли выполняется по глобальному MAX user
+ID:
+
+```text
+GET    /internal/v1/admins/status?max_user_id=<id>
+GET    /internal/v1/admins?actor_max_user_id=<id>
+POST   /internal/v1/admins
+DELETE /internal/v1/admins/<id>?actor_max_user_id=<id>
+POST   /internal/v1/admins/commands/ack
+POST   /internal/v1/knowledge/refresh?actor_max_user_id=<id>
+GET    /internal/v1/knowledge/status?actor_max_user_id=<id>
+```
+
+`max-bot` проверяет admin fast-path через `admins/status`, выполняет команду и подтверждает
+update через `admins/commands/ack`. Если пользователь не администратор, backend возвращает
+стандартный отказ из обработчика update. `/knowledge/refresh` только запускает фоновую
+задачу; прогресс читается через `/knowledge/status`.
+
 ### `GET /health`
 
-Проверяет доступность процесса, БД и активной версии индекса. Не проверяет Yandex API при
-каждом вызове, чтобы не платить за лишние запросы; добавляется отдельный `/ready` для
-проверки конфигурации модели.
+Проверяет доступность процесса и БД. Возвращает 503 только при недоступной БД; ошибка
+последнего фонового обновления отражается в `status=degraded` и
+`knowledge_refresh_status`, но не вызывает перезапуск контейнера.
+
+### `GET /ready`
+
+Проверяет БД и наличие активной версии знаний. Возвращает 503, пока первичная индексация
+не завершена; используется Docker healthcheck и запуском `max-bot`. Не вызывает Yandex API.
 
 ## 6. Ограничения MAX, влияющие на дизайн
 
