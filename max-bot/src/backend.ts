@@ -29,6 +29,66 @@ export class BackendClient {
     await this.request(`/internal/v1/actions/clear?${query.toString()}`, { method: "POST" });
   }
 
+  async refreshKnowledge(actorMaxUserId: number): Promise<KnowledgeRefreshResponse> {
+    const query = new URLSearchParams({ actor_max_user_id: String(actorMaxUserId) });
+    return this.request<KnowledgeRefreshResponse>(
+      `/internal/v1/knowledge/refresh?${query.toString()}`,
+      { method: "POST" }
+    );
+  }
+
+  async knowledgeStatus(actorMaxUserId: number): Promise<KnowledgeStatusResponse> {
+    const query = new URLSearchParams({ actor_max_user_id: String(actorMaxUserId) });
+    return this.request<KnowledgeStatusResponse>(
+      `/internal/v1/knowledge/status?${query.toString()}`,
+      { method: "GET" }
+    );
+  }
+
+  async isAdmin(maxUserId: number): Promise<boolean> {
+    const query = new URLSearchParams({ max_user_id: String(maxUserId) });
+    const result = await this.request<{ is_admin: boolean }>(
+      `/internal/v1/admins/status?${query.toString()}`,
+      { method: "GET" }
+    );
+    return result.is_admin;
+  }
+
+  async admins(actorMaxUserId: number): Promise<AdminListResponse> {
+    const query = new URLSearchParams({ actor_max_user_id: String(actorMaxUserId) });
+    return this.request<AdminListResponse>(`/internal/v1/admins?${query.toString()}`, {
+      method: "GET"
+    });
+  }
+
+  async addAdmin(actorMaxUserId: number, maxUserId: number): Promise<void> {
+    await this.request("/internal/v1/admins", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ actor_max_user_id: actorMaxUserId, max_user_id: maxUserId })
+    });
+  }
+
+  async removeAdmin(actorMaxUserId: number, maxUserId: number): Promise<void> {
+    const query = new URLSearchParams({ actor_max_user_id: String(actorMaxUserId) });
+    await this.request(`/internal/v1/admins/${maxUserId}?${query.toString()}`, {
+      method: "DELETE"
+    });
+  }
+
+  async ackAdminCommand(payload: {
+    actor_max_user_id: number;
+    update_type: string;
+    update_timestamp: number;
+    update_key: string;
+  }): Promise<void> {
+    await this.request("/internal/v1/admins/commands/ack", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+  }
+
   private async request<T = unknown>(path: string, init: RequestInit): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -66,4 +126,36 @@ export class BackendClient {
     }
   }
 }
+
+export type KnowledgeRefreshResponse = {
+  started: boolean;
+  already_running: boolean;
+  job_id: number;
+  status: string;
+  stage: string;
+};
+
+export type KnowledgeStatusResponse = {
+  job_id: number | null;
+  trigger: string | null;
+  status: string | null;
+  stage: string | null;
+  attempt: number | null;
+  actor_max_user_id: number | null;
+  yaml_sha256: string | null;
+  markdown_sha256: string | null;
+  previous_version_id: number | null;
+  new_version_id: number | null;
+  error_code: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
+export type AdminListResponse = {
+  admins: Array<{
+    max_user_id: number;
+    is_bootstrap: boolean;
+    created_by_max_user_id: number | null;
+  }>;
+};
 

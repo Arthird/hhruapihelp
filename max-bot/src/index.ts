@@ -3,7 +3,7 @@ import { Bot } from "@maxhub/max-bot-api";
 
 import { BackendClient } from "./backend.js";
 import { loadConfig } from "./config.js";
-import { safeHandle } from "./handler.js";
+import { safeHandle, tryHandleAdminCommand } from "./handler.js";
 
 const config = loadConfig();
 const backend = new BackendClient(
@@ -32,6 +32,19 @@ const updates = [
 
 for (const updateType of updates) {
   bot.on(updateType, async (ctx) => {
+    try {
+      if (await tryHandleAdminCommand(bot, ctx.update, backend)) return;
+    } catch (error) {
+      console.error("admin command failed", {
+        error: error instanceof Error ? error.message : String(error)
+      });
+      if (ctx.chatId) {
+        await bot.api.sendMessageToChat(ctx.chatId, "Не удалось выполнить команду.", {
+          format: "markdown"
+        });
+      }
+      return;
+    }
     await safeHandle(bot, ctx.update, backend);
   });
 }
