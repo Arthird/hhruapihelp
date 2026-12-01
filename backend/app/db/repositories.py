@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.db.models import (
+    Admin,
     Conversation,
     Feedback,
+    KnowledgeRefreshJob,
     KnowledgeVersion,
     LLMRun,
     MaxChat,
@@ -20,6 +22,69 @@ from backend.app.db.models import (
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+async def bootstrap_admins(session: AsyncSession, max_user_ids: tuple[int, ...]) -> None:
+    if not max_user_ids:
+        return
+    statement = (
+        insert(Admin)
+        .values([{"max_user_id": user_id, "is_bootstrap": True} for user_id in max_user_ids])
+        .on_conflict_do_nothing(index_elements=[Admin.max_user_id])
+    )
+    await session.execute(statement)
+    await session.execute(
+        update(Admin)
+        .where(Admin.max_user_id.in_(max_user_ids), Admin.is_bootstrap.is_(False))
+        .values(is_bootstrap=True)
+    )
+    await session.flush()
+
+
+async def is_admin(session: AsyncSession, max_user_id: int) -> bool:
+    return (
+        await session.scalar(select(Admin.max_user_id).where(Admin.max_user_id == max_user_id))
+        is not None
+    )
+
+
+async def list_admins(session: AsyncSession) -> list[Admin]:
+    return list(
+        (await session.scalars(select(Admin).order_by(Admin.created_at, Admin.max_user_id))).all()
+    )
+
+
+async def add_admin(
+    session: AsyncSession,
+    *,
+    max_user_id: int,
+    created_by_max_user_id: int,
+) -> Admin:
+    admin = await session.scalar(select(Admin).where(Admin.max_user_id == max_user_id))
+    if admin is not None:
+        raise ValueError("Administrator already exists")
+    admin = Admin(
+        max_user_id=max_user_id,
+        is_bootstrap=False,
+        created_by_max_user_id=created_by_max_user_id,
+    )
+    session.add(admin)
+    await session.flush()
+    return admin
+
+
+async def remove_admin(session: AsyncSession, *, max_user_id: int) -> bool:
+    admin = await session.scalar(select(Admin).where(Admin.max_user_id == max_user_id))
+    if admin is None:
+        return False
+    if admin.is_bootstrap:
+        raise ValueError("Bootstrap administrator cannot be removed")
+    total = await session.scalar(select(func.count()).select_from(Admin))
+    if (total or 0) <= 1:
+        raise ValueError("Cannot remove the last administrator")
+    await session.execute(delete(Admin).where(Admin.max_user_id == max_user_id))
+    await session.flush()
+    return True
 
 
 async def upsert_user(
@@ -346,20 +411,70 @@ async def get_active_knowledge_version(
     return await session.scalar(select(KnowledgeVersion).where(KnowledgeVersion.status == "active"))
 
 
-async def find_reusable_knowledge_version(
-    session: AsyncSession, *, checksum: str, embedding_model: str
-) -> KnowledgeVersion | None:
+async def get_latest_knowledge_refresh_job(
+    session: AsyncSession,
+) -> KnowledgeRefreshJob | None:
     return await session.scalar(
-        select(KnowledgeVersion)
-        .where(
-            KnowledgeVersion.source_sha256 == checksum,
-            KnowledgeVersion.embedding_model == embedding_model,
-            KnowledgeVersion.status.in_(["active", "building"]),
-        )
-        .order_by(KnowledgeVersion.id.desc())
+        select(KnowledgeRefreshJob).order_by(KnowledgeRefreshJob.id.desc()).limit(1)
     )
 
 
-async def delete_knowledge_version(session: AsyncSession, version: KnowledgeVersion) -> None:
-    await session.execute(delete(KnowledgeVersion).where(KnowledgeVersion.id == version.id))
+async def get_running_knowledge_refresh_job(
+    session: AsyncSession,
+) -> KnowledgeRefreshJob | None:
+    return await session.scalar(
+        select(KnowledgeRefreshJob)
+        .where(KnowledgeRefreshJob.status.in_(["queued", "running"]))
+        .order_by(KnowledgeRefreshJob.id.desc())
+    )
+
+
+async def get_knowledge_refresh_job(
+    session: AsyncSession,
+    job_id: int,
+) -> KnowledgeRefreshJob | None:
+    return await session.get(KnowledgeRefreshJob, job_id)
+
+
+async def create_knowledge_refresh_job(
+    session: AsyncSession,
+    *,
+    trigger: str,
+    actor_max_user_id: int | None = None,
+) -> KnowledgeRefreshJob:
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+        {"lock_key": "knowledge-refresh-job-start"},
+    )
+    running = await get_running_knowledge_refresh_job(session)
+    if running is not None:
+        return running
+    job = KnowledgeRefreshJob(
+        trigger=trigger,
+        status="queued",
+        stage="queued",
+        actor_max_user_id=actor_max_user_id,
+    )
+    session.add(job)
     await session.flush()
+    return job
+
+
+async def mark_stale_knowledge_refresh_jobs_interrupted(session: AsyncSession) -> list[int]:
+    stale = list(
+        (
+            await session.scalars(
+                select(KnowledgeRefreshJob).where(
+                    KnowledgeRefreshJob.status.in_(["queued", "running"])
+                )
+            )
+        ).all()
+    )
+    now = utcnow()
+    for job in stale:
+        job.status = "interrupted"
+        job.stage = "interrupted"
+        job.error_code = "process_stopped"
+        job.finished_at = now
+    await session.flush()
+    return [job.id for job in stale]

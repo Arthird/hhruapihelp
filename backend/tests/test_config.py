@@ -36,3 +36,23 @@ def test_missing_llm_settings_are_reported_without_values() -> None:
 def test_short_internal_token_is_rejected() -> None:
     with pytest.raises(ValueError):
         Settings.model_validate({"INTERNAL_API_TOKEN": "short"})
+
+
+def test_bootstrap_admin_ids_are_parsed() -> None:
+    settings = Settings.model_validate(
+        {
+            "INTERNAL_API_TOKEN": "x" * 20,
+            "MAX_ADMIN_USER_IDS": "30, 20,20",
+        }
+    )
+    assert settings.bootstrap_admin_max_user_ids == (20, 30)
+
+
+def test_openapi_url_requires_https() -> None:
+    with pytest.raises(ValueError, match="HTTPS"):
+        Settings.model_validate(
+            {
+                "INTERNAL_API_TOKEN": "x" * 20,
+                "HH_OPENAPI_URL": "http://example.com/openapi.yml",
+            }
+        )

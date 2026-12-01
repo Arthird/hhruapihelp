@@ -70,6 +70,7 @@ def make_settings(tmp_path: Path) -> Settings:
             "YANDEX_CLOUD_FOLDER": "folder",
             "YANDEX_CLOUD_API_KEY": "key",
             "PROMPT_PATH": str(prompt),
+            "MAX_ADMIN_USER_IDS": "20",
         }
     )
 

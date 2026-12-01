@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     max_api_base_url: str = "https://platform-api2.max.ru"
     max_bot_api_key: SecretStr | None = None
     max_root_ca_path: str | None = None
+    max_admin_user_ids: str = ""
 
     backend_base_url: str = "http://127.0.0.1:8000"
     internal_api_token: SecretStr = Field(min_length=16)
@@ -48,14 +49,25 @@ class Settings(BaseSettings):
     embedding_dim: int = Field(default=256, gt=0)
     embedding_api_base: str = "https://ai.api.cloud.yandex.net/v1"
 
-    knowledge_path: Path = Path("backend/data/hh_api.md")
+    hh_openapi_url: str = "https://api.hh.ru/openapi/specification/public"
+    knowledge_input_path: Path = Path("doc_preparing/input/openapi.yml")
     knowledge_source_path: Path = Path("doc_preparing/output/openapi.md")
+    knowledge_path: Path = Path("backend/data/hh_api.md")
+    widdershins_bin: Path = Path("doc_preparing/node_modules/.bin/widdershins")
+    knowledge_refresh_timeout_seconds: float = Field(default=120.0, gt=0)
     prompt_path: Path = Path("prompts/initial.md")
     rag_top_k: int = Field(default=5, ge=1, le=20)
     rag_chunk_size: int = Field(default=1200, ge=200)
     rag_chunk_overlap: int = Field(default=150, ge=0)
     pgvector_enabled: bool = True
     log_level: str = "INFO"
+
+    @field_validator("hh_openapi_url")
+    @classmethod
+    def require_https_url(cls, value: str) -> str:
+        if not value.startswith("https://"):
+            raise ValueError("HH_OPENAPI_URL must use HTTPS")
+        return value
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -84,14 +96,31 @@ class Settings(BaseSettings):
         return path if path.is_absolute() else REPOSITORY_ROOT / path
 
     @property
+    def resolved_knowledge_input_path(self) -> Path:
+        path = self.knowledge_input_path
+        return path if path.is_absolute() else REPOSITORY_ROOT / path
+
+    @property
     def resolved_knowledge_source_path(self) -> Path:
         path = self.knowledge_source_path
+        return path if path.is_absolute() else REPOSITORY_ROOT / path
+
+    @property
+    def resolved_widdershins_bin(self) -> Path:
+        path = self.widdershins_bin
         return path if path.is_absolute() else REPOSITORY_ROOT / path
 
     @property
     def resolved_prompt_path(self) -> Path:
         path = self.prompt_path
         return path if path.is_absolute() else REPOSITORY_ROOT / path
+
+    @property
+    def bootstrap_admin_max_user_ids(self) -> tuple[int, ...]:
+        values = {int(item.strip()) for item in self.max_admin_user_ids.split(",") if item.strip()}
+        if any(value <= 0 for value in values):
+            raise ValueError("MAX_ADMIN_USER_IDS must contain positive integer IDs")
+        return tuple(sorted(values))
 
 
 @lru_cache(maxsize=1)

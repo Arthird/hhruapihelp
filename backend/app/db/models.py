@@ -48,6 +48,17 @@ class MaxUser(Base):
     conversations: Mapped[list[Conversation]] = relationship(back_populates="user")
 
 
+class Admin(Base):
+    __tablename__ = "admins"
+
+    max_user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    is_bootstrap: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by_max_user_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class MaxChat(Base):
     __tablename__ = "max_chats"
 
@@ -209,6 +220,7 @@ class KnowledgeVersion(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     source_path: Mapped[str] = mapped_column(String(512), nullable=False)
     source_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_yaml_sha256: Mapped[str | None] = mapped_column(String(64))
     embedding_model: Mapped[str] = mapped_column(String(255), nullable=False)
     embedding_dim: Mapped[int] = mapped_column(Integer, nullable=False)
     chunk_count: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -218,3 +230,24 @@ class KnowledgeVersion(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class KnowledgeRefreshJob(Base):
+    __tablename__ = "knowledge_refresh_jobs"
+    __table_args__ = (Index("ix_knowledge_refresh_jobs_started", "started_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    trigger: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    actor_max_user_id: Mapped[int | None] = mapped_column(BigInteger)
+    yaml_sha256: Mapped[str | None] = mapped_column(String(64))
+    markdown_sha256: Mapped[str | None] = mapped_column(String(64))
+    previous_version_id: Mapped[int | None] = mapped_column(ForeignKey("knowledge_versions.id"))
+    new_version_id: Mapped[int | None] = mapped_column(ForeignKey("knowledge_versions.id"))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
