@@ -17,6 +17,8 @@ from backend.app.orchestrator.service import MAX_REPLY_CHARS, UpdateService
 class FakeAgent:
     text: str = "Краткий ответ"
     sources: list[dict[str, object]] | None = None
+    documentation_links: list[str] | None = None
+    intent: str = "api_question"
     knowledge_version_id: int | None = 1
 
     async def answer(self, *, question: str, history: list[Any]) -> Any:
@@ -25,8 +27,10 @@ class FakeAgent:
         return AgentResult(
             text=self.text,
             sources=self.sources or [{"section": "get-vacancies", "endpoint": "GET /vacancies"}],
+            documentation_links=self.documentation_links or [],
             prompt_version="test",
             latency_ms=5,
+            intent=self.intent,
         )
 
 
@@ -197,6 +201,53 @@ def test_format_for_max_truncates_long_reply() -> None:
     assert formatted.endswith("…")
 
 
+def test_format_for_max_preserves_documentation_footer_when_truncating() -> None:
+    url = "https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-employer-addresses"
+
+    formatted, _ = UpdateService._format_for_max(
+        "x" * (MAX_REPLY_CHARS + 100),
+        documentation_links=[url],
+    )
+
+    assert len(formatted) <= MAX_REPLY_CHARS
+    assert formatted.endswith(f"Документация: {url}")
+    assert "…" in formatted
+
+
+def test_format_for_max_enforces_total_limit_with_footer() -> None:
+    url = "https://api.hh.ru/openapi/redoc#tag/A/operation/" + "x" * 80
+    text = "x" * (MAX_REPLY_CHARS // 2)
+
+    formatted, _ = UpdateService._format_for_max(text, documentation_links=[url])
+
+    assert len(formatted) <= MAX_REPLY_CHARS
+    assert formatted.endswith(f"Документация: {url}")
+
+
+def test_documentation_links_are_deduplicated_and_capped() -> None:
+    links = [
+        "https://api.hh.ru/openapi/redoc#tag/A/operation/one",
+        "https://api.hh.ru/openapi/redoc#tag/A/operation/one",
+        "https://api.hh.ru/openapi/redoc#tag/B/operation/two",
+        "https://api.hh.ru/openapi/redoc#tag/C/operation/three",
+        "https://api.hh.ru/openapi/redoc#tag/D/operation/four",
+        "https://example.com/not-allowed",
+    ]
+
+    assert UpdateService._documentation_links(links, include_fallback=True) == [
+        "https://api.hh.ru/openapi/redoc#tag/A/operation/one",
+        "https://api.hh.ru/openapi/redoc#tag/B/operation/two",
+        "https://api.hh.ru/openapi/redoc#tag/C/operation/three",
+    ]
+
+
+def test_documentation_links_fallback_only_for_api_questions() -> None:
+    assert UpdateService._documentation_links([], include_fallback=True) == [
+        "https://api.hh.ru/openapi/redoc"
+    ]
+    assert UpdateService._documentation_links([], include_fallback=False) == []
+
+
 @pytest.mark.asyncio
 async def test_reply_omits_sources_but_llm_run_keeps_them(
     db_session: AsyncSession,
@@ -212,3 +263,38 @@ async def test_reply_omits_sources_but_llm_run_keeps_them(
     run = await db_session.scalar(select(LLMRun))
     assert run is not None
     assert run.retrieved_chunks[0]["section"] == "get-vacancies"
+
+
+@pytest.mark.asyncio
+async def test_reply_appends_documentation_links_and_replays_them(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, factory = service
+    url = "https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-employer-addresses"
+    factory.agent.documentation_links = [url]
+    key, payload = make_payload("message_created:7:mid-7")
+
+    first = await update_service.process(db_session, update_key=key, payload=payload)
+    await db_session.commit()
+    second = await update_service.process(db_session, update_key=key, payload=payload)
+
+    assert first.reply is not None
+    assert first.reply.text.endswith(f"Документация: {url}")
+    assert second.reply is not None
+    assert second.reply.text == first.reply.text
+
+
+@pytest.mark.asyncio
+async def test_history_reply_does_not_get_documentation_fallback(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, factory = service
+    factory.agent.intent = "history_question"
+    key, payload = make_payload("message_created:8:mid-8")
+
+    result = await update_service.process(db_session, update_key=key, payload=payload)
+
+    assert result.reply is not None
+    assert "Документация:" not in result.reply.text

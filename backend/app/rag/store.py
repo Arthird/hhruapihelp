@@ -44,6 +44,7 @@ def build_nodes(chunks: list[Chunk], *, version_id: int, source: str) -> list[Te
                 "section": chunk.section,
                 "operation": chunk.operation or "",
                 "endpoint": chunk.endpoint or "",
+                "documentation_url": chunk.documentation_url or "",
                 "line_start": chunk.line_start,
                 "line_end": chunk.line_end,
                 "knowledge_version_id": version_id,
@@ -51,6 +52,7 @@ def build_nodes(chunks: list[Chunk], *, version_id: int, source: str) -> list[Te
             excluded_embed_metadata_keys=[
                 "source",
                 "operation",
+                "documentation_url",
                 "line_start",
                 "line_end",
                 "knowledge_version_id",

@@ -13,8 +13,19 @@ npm install
 chmod +x convert.sh
 ```
 
+`npm install` устанавливает Widdershins, `js-yaml` и `slugify`. После конвертации
+`add_links.mjs` добавляет к каждой операции абсолютную ссылку на соответствующий
+раздел `https://api.hh.ru/openapi/redoc`. Slug тега формируется по алгоритму Redoc,
+поэтому повторная генерация не требует ручной правки `output/openapi.md`.
+
 ## Запуск
 
 ```bash
 ./convert.sh
+```
+
+Проверка преобразования ссылок:
+
+```bash
+npm test
 ```

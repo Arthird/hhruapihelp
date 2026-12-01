@@ -10,4 +10,6 @@ for item in input/*.yml; do
     filename=$(basename "$item" .yml)
 
     npx widdershins "$item" -o "output/$filename.md"
+    sed -i -e :a -e '/^\n*$/{$d;N;ba' -e '}' "output/$filename.md"
+    node add_links.mjs "$item" "output/$filename.md"
 done

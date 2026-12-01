@@ -21,6 +21,9 @@ from backend.app.rag.store import PGVectorStore, RetrievedChunk, retrieve
 
 logger = get_logger(__name__)
 
+DOCUMENTATION_BASE_URL = "https://api.hh.ru/openapi/redoc"
+MAX_DOCUMENTATION_LINKS = 3
+
 SYSTEM_RULES = """
 Это дополнение к стилевым указаниям из prompts/initial.md. При конфликте этих правил с
 ограничениями MAX действуют правила ниже.
@@ -43,6 +46,8 @@ SYSTEM_RULES = """
 7. Даже если стилевой пример из prompts/initial.md содержит списки или code fences, они
    являются только иллюстрацией. В ответе для MAX используй обычные абзацы без `-`, `*`,
    `1.` и без троек обратных кавычек.
+8. Не добавляй ссылки на документацию и не придумывай URL. Backend добавит проверенные
+   ссылки на найденные методы в конец ответа.
 """
 
 RouteIntent = Literal["api_question", "history_question", "clarification", "off_topic"]
@@ -83,6 +88,7 @@ ROUTE_PROMPT = PromptTemplate(
 class AgentResult:
     text: str
     sources: list[dict[str, object]] = field(default_factory=list)
+    documentation_links: list[str] = field(default_factory=list)
     prompt_version: str = ""
     latency_ms: int = 0
     intent: str = ""
@@ -103,6 +109,20 @@ class _SourceCollector:
 
     def items(self) -> list[dict[str, object]]:
         return list(self._sources)
+
+    def documentation_links(self, *, limit: int = MAX_DOCUMENTATION_LINKS) -> list[str]:
+        links: list[str] = []
+        for source in self._sources:
+            url = source.get("documentation_url")
+            if (
+                isinstance(url, str)
+                and url.startswith(f"{DOCUMENTATION_BASE_URL}#")
+                and url not in links
+            ):
+                links.append(url)
+            if len(links) >= limit:
+                break
+        return links
 
 
 class _EndpointChoice(BaseModel):
@@ -325,6 +345,7 @@ class HHDocsAgent:
         return AgentResult(
             text=content.strip(),
             sources=collector.items(),
+            documentation_links=collector.documentation_links(),
             prompt_version=self._prompt_version,
             latency_ms=int((time.monotonic() - started) * 1000),
             intent=decision.intent,

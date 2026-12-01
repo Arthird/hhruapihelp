@@ -16,6 +16,16 @@ class Chunk:
     section: str
     operation: str | None
     endpoint: str | None
+    documentation_url: str | None
+    line_start: int
+    line_end: int
+
+
+@dataclass
+class _Section:
+    section: str
+    operation: str | None
+    text: str
     line_start: int
     line_end: int
 
@@ -42,8 +52,7 @@ def split_markdown(
         raise ValueError("overlap_chars must be between 0 and max_chars")
 
     lines = text.splitlines()
-    sections: list[dict[str, object]] = []
-    operations: list[str] = []
+    sections: list[_Section] = []
     section = "Документация HH API"
     buffer: list[str] = []
     start_line = 1
@@ -53,15 +62,14 @@ def split_markdown(
         nonlocal buffer, start_line
         body = "\n".join(buffer).strip()
         if body:
-            operations.append(_detect_operation(section))
             sections.append(
-                {
-                    "section": section,
-                    "operation": operations[-1],
-                    "text": body,
-                    "line_start": start_line,
-                    "line_end": end_line,
-                }
+                _Section(
+                    section=section,
+                    operation=_detect_operation(section),
+                    text=body,
+                    line_start=start_line,
+                    line_end=end_line,
+                )
             )
         buffer = []
 
@@ -74,23 +82,24 @@ def split_markdown(
             flush(index - 1)
             section = heading.group(2).strip()
             start_line = index
-            operations.append(_detect_operation(section))
         buffer.append(line)
     flush(len(lines))
 
     chunks: list[Chunk] = []
     for item in sections:
-        body = str(item["text"])
+        body = item.text
         endpoint = _detect_endpoint(body)
+        documentation_url = _detect_documentation_url(body.splitlines())
         for part, offset in _split_body(body, max_chars, overlap_chars):
             chunks.append(
                 Chunk(
                     text=part,
-                    section=str(item["section"]),
-                    operation=item["operation"] if isinstance(item["operation"], str) else None,
+                    section=item.section,
+                    operation=item.operation,
                     endpoint=endpoint,
-                    line_start=int(item["line_start"]) + offset,
-                    line_end=int(item["line_start"]) + offset + part.count("\n"),
+                    documentation_url=documentation_url,
+                    line_start=item.line_start + offset,
+                    line_end=item.line_start + offset + part.count("\n"),
                 )
             )
     return chunks
@@ -101,6 +110,13 @@ def _detect_endpoint(text: str) -> str | None:
         match = ENDPOINT_RE.match(line.strip())
         if match:
             return f"{match.group(1).upper()} {match.group(2)}"
+    return None
+
+
+def _detect_documentation_url(lines: list[str]) -> str | None:
+    for line in lines:
+        if line.startswith("Документация: https://api.hh.ru/openapi/redoc#"):
+            return line.removeprefix("Документация: ").strip()
     return None
 
 

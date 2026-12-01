@@ -93,7 +93,14 @@ def fake_retrieve(monkeypatch: pytest.MonkeyPatch) -> None:
             RetrievedChunk(
                 text="GET /vacancies",
                 score=0.9,
-                metadata={"section": "get-vacancies", "endpoint": "GET /vacancies"},
+                metadata={
+                    "section": "get-vacancies",
+                    "endpoint": "GET /vacancies",
+                    "documentation_url": (
+                        "https://api.hh.ru/openapi/redoc"
+                        "#tag/Poisk-vakansij/operation/get-vacancies"
+                    ),
+                },
             )
         ]
 
@@ -116,6 +123,9 @@ async def test_agent_returns_sources_collected_inside_tool(
     assert result.text == "Ответ по документации"
     assert result.sources[0]["section"] == "get-vacancies"
     assert result.sources[0]["endpoint"] == "GET /vacancies"
+    assert result.documentation_links == [
+        "https://api.hh.ru/openapi/redoc#tag/Poisk-vakansij/operation/get-vacancies"
+    ]
     assert FakeFunctionAgent.calls[-1]["initial_tool_choice"] == "search_hh_docs"
     assert result.intent == "api_question"
     assert result.search_query == "список вакансий"
@@ -155,6 +165,7 @@ async def test_history_question_skips_retrieval_and_uses_history(tmp_path: Path)
 
     assert result.text == "Ответ по истории"
     assert result.sources == []
+    assert result.documentation_links == []
     assert result.intent == "history_question"
     assert len(llm.chat_calls) == 1
     assert [message.role.value for message in llm.chat_calls[0]] == ["system", "user", "user"]
@@ -188,7 +199,41 @@ async def test_off_topic_skips_retrieval(tmp_path: Path) -> None:
 
     assert result.intent == "off_topic"
     assert result.sources == []
+    assert result.documentation_links == []
     assert len(llm.chat_calls) == 1
+
+
+def test_source_collector_limits_and_deduplicates_documentation_links() -> None:
+    collector = agent_module._SourceCollector()
+    chunks = [
+        RetrievedChunk(
+            text=str(index),
+            score=1.0,
+            metadata={
+                "section": f"section-{index}",
+                "endpoint": f"GET /method-{index}",
+                "documentation_url": url,
+            },
+        )
+        for index, url in enumerate(
+            [
+                "https://api.hh.ru/openapi/redoc#tag/A/operation/one",
+                "https://api.hh.ru/openapi/redoc#tag/A/operation/one",
+                "https://api.hh.ru/openapi/redoc#tag/B/operation/two",
+                "https://api.hh.ru/openapi/redoc#tag/C/operation/three",
+                "https://api.hh.ru/openapi/redoc#tag/D/operation/four",
+                "https://example.com/not-documentation",
+            ]
+        )
+    ]
+
+    collector.merge(chunks)
+
+    assert collector.documentation_links() == [
+        "https://api.hh.ru/openapi/redoc#tag/A/operation/one",
+        "https://api.hh.ru/openapi/redoc#tag/B/operation/two",
+        "https://api.hh.ru/openapi/redoc#tag/C/operation/three",
+    ]
 
 
 @pytest.mark.asyncio
