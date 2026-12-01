@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any, Literal, cast
@@ -111,11 +112,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         settings=settings,
         agent_factory=build_agent,
         knowledge_sync=app.state.knowledge_sync,
+        session_factory=session_factory,
     )
+    async with session_factory() as session:
+        recovered = await repo.recover_stale_updates(session)
+        recovered.extend(await repo.recover_legacy_processing_updates(session))
+        await session.commit()
+    if recovered:
+        logger.warning("stale_updates_recovered", update_ids=recovered)
     interrupted = await app.state.knowledge_sync.recover_stale_jobs()
     if interrupted:
         logger.warning("knowledge_refresh_interrupted_jobs_marked", job_ids=interrupted)
-    await app.state.knowledge_sync.start(trigger="startup")
+    await app.state.knowledge_sync.start(
+        trigger="startup",
+        resume_interrupted=bool(interrupted),
+    )
     logger.info("backend_started")
     try:
         yield
@@ -191,25 +202,60 @@ async def process_update(
     if not idempotency_key.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty key")
     service: UpdateService = request.app.state.service
-    async with request.app.state.session_factory() as session:
+    started = time.monotonic()
+    try:
+        result = await service.process_with_sessions(
+            session_factory=request.app.state.session_factory,
+            update_key=idempotency_key,
+            payload=payload.model_dump(),
+        )
+    except Exception:
+        logger.exception("update_processing_failed", update_key=idempotency_key)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Update processing failed",
+        ) from None
+    logger.info(
+        "update_http_completed",
+        update_key=idempotency_key,
+        status=result.status,
+        total_ms=int((time.monotonic() - started) * 1000),
+    )
+    if result.status in {"processing", "queued"}:
+        return UpdateOut(
+            reply=None,
+            already_delivered=False,
+            reset=False,
+            status=cast("Any", result.status),
+            retry_after_seconds=result.retry_after_seconds,
+        )
+    if result.reset:
+        async with request.app.state.agent_lock:
+            request.app.state.agent_cache = None
         try:
-            result = await service.process(
-                session,
-                update_key=idempotency_key,
-                payload=payload.model_dump(),
-            )
-            await session.commit()
+            await request.app.state.agent_factory()
         except Exception:
-            await session.rollback()
-            logger.exception("update_processing_failed", update_key=idempotency_key)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Update processing failed",
-            ) from None
-    if result.reply is None:
-        return UpdateOut(reply=None, already_delivered=result.already_delivered)
-    return UpdateOut(
-        reply=ReplyOut(
+            logger.exception("agent_rebuild_after_reset_failed", update_key=idempotency_key)
+    return _update_out(result)
+
+
+@app.get(
+    "/internal/v1/updates/{update_key}/status",
+    response_model=UpdateOut,
+    dependencies=[Depends(require_internal_token)],
+)
+async def update_status(update_key: str, request: Request) -> UpdateOut:
+    service: UpdateService = request.app.state.service
+    async with request.app.state.session_factory() as session:
+        result = await service.status(session, update_key)
+        await session.commit()
+    return _update_out(result)
+
+
+def _update_out(result: Any) -> UpdateOut:
+    reply = None
+    if result.reply is not None:
+        reply = ReplyOut(
             text=result.reply.text,
             format=cast("Literal['markdown', 'html']", result.reply.format),
             attachments=[
@@ -221,6 +267,12 @@ async def process_update(
                 for item in result.reply.attachments
             ],
         )
+    return UpdateOut(
+        reply=reply,
+        already_delivered=result.already_delivered,
+        reset=result.reset,
+        status=cast("Any", result.status),
+        retry_after_seconds=result.retry_after_seconds,
     )
 
 
@@ -281,9 +333,7 @@ async def ack_admin_command(
 ) -> DeliveredOut:
     async with request.app.state.session_factory() as session:
         await _require_admin(session, payload.actor_max_user_id)
-        if not payload.update_key.startswith(
-            f"{payload.update_type}:{payload.update_timestamp}:"
-        ):
+        if not payload.update_key.startswith(f"{payload.update_type}:{payload.update_timestamp}:"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid update key"
             )
@@ -292,6 +342,8 @@ async def ack_admin_command(
             update_key=payload.update_key,
             update_type=payload.update_type,
             update_timestamp=payload.update_timestamp,
+            lease_seconds=request.app.state.settings.update_processing_lease_seconds,
+            max_attempts=request.app.state.settings.update_processing_max_attempts,
         )
         if reserved is not None:
             await repo.complete_update(

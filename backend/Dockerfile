@@ -15,10 +15,11 @@ COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
 COPY doc_preparing/package.json doc_preparing/package-lock.json /app/doc_preparing/
-RUN cd /app/doc_preparing && npm ci --omit=dev
+RUN cd /app/doc_preparing && npm install --omit=dev --no-audit --no-fund
 
 COPY backend /app/backend
 COPY prompts /app/prompts
+COPY doc_preparing/add_links.mjs /app/doc_preparing/add_links.mjs
 COPY doc_preparing/output/openapi.md /app/doc_preparing/output/openapi.md
 
 RUN addgroup --system app && adduser --system --ingroup app app \

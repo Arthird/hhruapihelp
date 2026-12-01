@@ -32,7 +32,13 @@ class Settings(BaseSettings):
 
     backend_base_url: str = "http://127.0.0.1:8000"
     internal_api_token: SecretStr = Field(min_length=16)
-    backend_timeout_seconds: float = Field(default=60.0, gt=0)
+    backend_http_timeout_seconds: float = Field(default=310.0, gt=0)
+    backend_timeout_seconds: float | None = Field(default=None, gt=0)
+    backend_retry_attempts: int = Field(default=3, ge=1, le=10)
+    llm_request_timeout_seconds: float = Field(default=120.0, gt=0)
+    llm_pipeline_timeout_seconds: float = Field(default=300.0, gt=0)
+    update_processing_lease_seconds: int = Field(default=600, gt=0)
+    update_processing_max_attempts: int = Field(default=3, ge=1, le=10)
 
     postgres_db: str = "hh_api_help"
     postgres_user: str = "hh_api_help"
@@ -54,6 +60,7 @@ class Settings(BaseSettings):
     knowledge_source_path: Path = Path("doc_preparing/output/openapi.md")
     knowledge_path: Path = Path("backend/data/hh_api.md")
     widdershins_bin: Path = Path("doc_preparing/node_modules/.bin/widdershins")
+    add_links_script: Path = Path("doc_preparing/add_links.mjs")
     knowledge_refresh_timeout_seconds: float = Field(default=120.0, gt=0)
     prompt_path: Path = Path("prompts/initial.md")
     rag_top_k: int = Field(default=5, ge=1, le=20)
@@ -61,6 +68,20 @@ class Settings(BaseSettings):
     rag_chunk_overlap: int = Field(default=150, ge=0)
     pgvector_enabled: bool = True
     log_level: str = "INFO"
+
+    @property
+    def effective_backend_http_timeout_seconds(self) -> float:
+        """Keep the old environment name as a deployment compatibility fallback."""
+
+        return self.backend_timeout_seconds or self.backend_http_timeout_seconds
+
+    @property
+    def effective_llm_request_timeout_seconds(self) -> float:
+        """Keep the old timeout name as an LLM-only fallback during migration."""
+
+        if "llm_request_timeout_seconds" in self.model_fields_set:
+            return self.llm_request_timeout_seconds
+        return self.backend_timeout_seconds or self.llm_request_timeout_seconds
 
     @field_validator("hh_openapi_url")
     @classmethod
@@ -111,6 +132,11 @@ class Settings(BaseSettings):
         return path if path.is_absolute() else REPOSITORY_ROOT / path
 
     @property
+    def resolved_add_links_script(self) -> Path:
+        path = self.add_links_script
+        return path if path.is_absolute() else REPOSITORY_ROOT / path
+
+    @property
     def resolved_prompt_path(self) -> Path:
         path = self.prompt_path
         return path if path.is_absolute() else REPOSITORY_ROOT / path
@@ -126,7 +152,7 @@ class Settings(BaseSettings):
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     load_env()
-    return Settings()
+    return Settings()  # type: ignore[call-arg]
 
 
 def validate_runtime_settings(settings: Settings, *, require_llm: bool = False) -> None:

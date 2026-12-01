@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -9,8 +10,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import Settings
-from backend.app.db.models import KnowledgeVersion, LLMRun, Message
-from backend.app.orchestrator.service import MAX_REPLY_CHARS, UpdateService
+from backend.app.db import repositories as repo
+from backend.app.db.models import KnowledgeVersion, LLMRun, Message, ProcessedUpdate
+from backend.app.orchestrator.service import MAX_REPLY_CHARS, PreparedMessage, UpdateService
+from backend.app.rag.agent import AgentResult
 
 
 @dataclass
@@ -20,10 +23,19 @@ class FakeAgent:
     documentation_links: list[str] | None = None
     intent: str = "api_question"
     knowledge_version_id: int | None = 1
+    started: asyncio.Event | None = None
+    release: asyncio.Event | None = None
+    error: Exception | None = None
 
     async def answer(self, *, question: str, history: list[Any]) -> Any:
         from backend.app.rag.agent import AgentResult
 
+        if self.started is not None:
+            self.started.set()
+        if self.release is not None:
+            await self.release.wait()
+        if self.error is not None:
+            raise self.error
         return AgentResult(
             text=self.text,
             sources=self.sources or [{"section": "get-vacancies", "endpoint": "GET /vacancies"}],
@@ -60,6 +72,7 @@ def settings() -> Settings:
 
 def make_payload(
     update_key: str = "message_created:1:mid-1",
+    message_id: str = "mid-1",
 ) -> tuple[str, dict[str, Any]]:
     return (
         update_key,
@@ -69,7 +82,7 @@ def make_payload(
             "chat": {"id": 10, "type": "dialog", "title": None},
             "user": {"id": 20, "first_name": "Иван", "is_bot": False},
             "message": {
-                "id": "mid-1",
+                "id": message_id,
                 "text": "Как получить вакансии?",
                 "timestamp": 1,
             },
@@ -77,9 +90,11 @@ def make_payload(
     )
 
 
-@pytest_asyncio.fixture
-async def service(
-    db_session: AsyncSession, settings: Settings
+async def create_service(
+    session: AsyncSession,
+    settings: Settings,
+    *,
+    session_factory: Any | None = None,
 ) -> tuple[UpdateService, CountingFactory]:
     version = KnowledgeVersion(
         source_path="hh_api.md",
@@ -90,10 +105,24 @@ async def service(
         table_name="hh_docs_v1",
         status="active",
     )
-    db_session.add(version)
-    await db_session.flush()
+    session.add(version)
+    await session.flush()
     factory = CountingFactory(FakeAgent())
-    return UpdateService(settings=settings, agent_factory=factory), factory
+    return (
+        UpdateService(
+            settings=settings,
+            agent_factory=factory,
+            session_factory=session_factory,
+        ),
+        factory,
+    )
+
+
+@pytest_asyncio.fixture
+async def service(
+    db_session: AsyncSession, settings: Settings
+) -> tuple[UpdateService, CountingFactory]:
+    return await create_service(db_session, settings)
 
 
 @pytest.mark.asyncio
@@ -203,7 +232,9 @@ def test_format_for_max_truncates_long_reply() -> None:
 
 
 def test_format_for_max_preserves_documentation_footer_when_truncating() -> None:
-    url = "https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-employer-addresses"
+    url = (
+        "https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-employer-addresses"
+    )
 
     formatted, _ = UpdateService._format_for_max(
         "x" * (MAX_REPLY_CHARS + 100),
@@ -267,12 +298,300 @@ async def test_reply_omits_sources_but_llm_run_keeps_them(
 
 
 @pytest.mark.asyncio
+async def test_slow_llm_releases_database_transaction(
+    db_session_factory: Any,
+    settings: Settings,
+) -> None:
+    primary_session = db_session_factory()
+    try:
+        update_service, factory = await create_service(
+            primary_session,
+            settings,
+            session_factory=db_session_factory,
+        )
+        await primary_session.commit()
+        factory.agent.started = asyncio.Event()
+        factory.agent.release = asyncio.Event()
+        key, payload = make_payload("message_created:20:mid-slow")
+        second_key, second_payload = make_payload(
+            "message_created:22:mid-concurrent", message_id="mid-concurrent"
+        )
+
+        class SequentialAgent:
+            def __init__(self) -> None:
+                self.calls = 0
+                self.second_started = asyncio.Event()
+                self._first_blocked = True
+
+            async def answer(self, *, question: str, history: list[Any]) -> Any:
+                self.calls += 1
+                if self.calls == 1:
+                    factory.agent.started.set()
+                    if self._first_blocked:
+                        self._first_blocked = False
+                        await factory.agent.release.wait()
+                elif self.calls > 1:
+                    self.second_started.set()
+                return AgentResult(
+                    text=f"Ответ {self.calls}",
+                    sources=[],
+                    documentation_links=[],
+                    prompt_version="test",
+                    latency_ms=5,
+                    intent="api_question",
+                )
+
+        sequential = SequentialAgent()
+
+        async def agent_factory() -> Any:
+            return sequential
+
+        update_service._agent_factory = agent_factory
+
+        first_task = asyncio.create_task(
+            update_service.process(primary_session, update_key=key, payload=payload)
+        )
+        await asyncio.wait_for(factory.agent.started.wait(), timeout=2)
+        await asyncio.sleep(0)
+
+        async with db_session_factory() as second_session:
+            inbound = await second_session.scalar(
+                select(Message).where(Message.update_key == key, Message.direction == "inbound")
+            )
+            assert inbound is not None
+            update_row = await second_session.scalar(
+                select(ProcessedUpdate).where(ProcessedUpdate.update_key == key)
+            )
+            assert update_row is not None
+            assert update_row.status == "processing"
+
+        factory.agent.release.set()
+        result = await asyncio.wait_for(first_task, timeout=2)
+        assert result.reply is not None
+        assert primary_session.is_active
+
+        async with db_session_factory() as third_session:
+            second_result = await update_service.process(
+                third_session, update_key=second_key, payload=second_payload
+            )
+            await third_session.commit()
+        assert second_result.reply is not None
+        assert result.status == "replied"
+    finally:
+        if primary_session.is_active:
+            await primary_session.close()
+
+
+@pytest.mark.asyncio
+async def test_replay_reports_processing_status(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, _ = service
+    await repo.reserve_update(
+        db_session,
+        update_key="message_created:30:mid-pending",
+        update_type="message_created",
+        update_timestamp=30,
+        lease_seconds=60,
+        max_attempts=3,
+    )
+    await db_session.commit()
+
+    result = await update_service.status(db_session, "message_created:30:mid-pending")
+
+    assert result.reply is None
+    assert result.status == "processing"
+    assert result.retry_after_seconds is not None
+
+
+@pytest.mark.asyncio
+async def test_lost_lease_releases_saved_error_result(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, _ = service
+    prepared = PreparedMessage(
+        update_key="message_created:33:mid-lost",
+        processed_update_id=10_000_000,
+        update_attempt=1,
+        conversation_id=1,
+        chat_db_id=1,
+        inbound_message_id=1,
+        question="question",
+        history=[],
+    )
+    generated = update_service._generation_error_reply("TimeoutError")
+
+    result = await update_service._finalize_message(
+        db_session,
+        prepared=prepared,
+        generated=generated,
+    )
+    assert result.reply is None
+    assert result.status == "failed"
+
+
+@pytest.mark.asyncio
+async def test_finalization_failure_releases_owned_lease(
+    db_session_factory: Any,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with db_session_factory() as session:
+        update_service, _ = await create_service(
+            session,
+            settings,
+            session_factory=db_session_factory,
+        )
+        await session.commit()
+
+    key, payload = make_payload("message_created:34:mid-release", message_id="mid-release")
+
+    async def fail_finalize(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("finalization failed")
+
+    update_service._finalize_message = fail_finalize  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError, match="finalization failed"):
+        await update_service.process_with_sessions(
+            session_factory=db_session_factory,
+            update_key=key,
+            payload=payload,
+        )
+
+    async with db_session_factory() as session:
+        row = await repo.get_update(session, key)
+    assert row is not None
+    assert row.status == "queued"
+    assert row.error_code == "finalization_failed"
+
+
+@pytest.mark.asyncio
+async def test_status_of_unknown_update_is_explicit(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, _ = service
+
+    result = await update_service.status(db_session, "message_created:999:missing")
+
+    assert result.reply is None
+    assert result.status == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_expired_processing_update_can_be_reclaimed(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, factory = service
+    key, payload = make_payload("message_created:31:mid-expired", message_id="mid-expired")
+    reserved = await repo.reserve_update(
+        db_session,
+        update_key=key,
+        update_type="message_created",
+        update_timestamp=31,
+        lease_seconds=60,
+        max_attempts=3,
+    )
+    assert reserved is not None
+    reserved.lease_expires_at = repo.utcnow()
+    await db_session.commit()
+
+    result = await update_service.process(db_session, update_key=key, payload=payload)
+    await db_session.commit()
+
+    assert result.reply is not None
+    assert factory.calls == 1
+    row = await repo.get_update(db_session, key)
+    assert row is not None
+    assert row.status == "replied"
+    assert row.processing_attempts == 2
+
+
+@pytest.mark.asyncio
+async def test_processed_update_attempt_limit_prevents_endless_retry(
+    db_session: AsyncSession,
+) -> None:
+    update_key = "message_created:32:mid-exhausted"
+    reserved = await repo.reserve_update(
+        db_session,
+        update_key=update_key,
+        update_type="message_created",
+        update_timestamp=32,
+        lease_seconds=60,
+        max_attempts=1,
+    )
+    assert reserved is not None
+    reserved.status = "queued"
+    await db_session.commit()
+
+    reclaimed = await repo.reserve_update(
+        db_session,
+        update_key=update_key,
+        update_type="message_created",
+        update_timestamp=32,
+        lease_seconds=60,
+        max_attempts=1,
+    )
+
+    assert reclaimed is None
+
+
+@pytest.mark.asyncio
+async def test_legacy_processing_row_without_lease_is_recovered(
+    db_session: AsyncSession,
+) -> None:
+    row = repo.ProcessedUpdate(
+        update_key="message_created:35:mid-legacy",
+        update_type="message_created",
+        update_timestamp=35,
+        status="processing",
+        lease_expires_at=None,
+    )
+    db_session.add(row)
+    await db_session.commit()
+
+    recovered = await repo.recover_legacy_processing_updates(db_session)
+    await db_session.commit()
+
+    assert recovered == [row.id]
+    assert row.status == "queued"
+    assert row.error_code == "migration_recovered"
+
+
+@pytest.mark.asyncio
+async def test_llm_error_is_saved_once(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, factory = service
+    factory.agent.error = RuntimeError("provider failed")
+    key, payload = make_payload("message_created:21:mid-error")
+
+    result = await update_service.process(db_session, update_key=key, payload=payload)
+    await db_session.commit()
+    replay = await update_service.process(db_session, update_key=key, payload=payload)
+
+    assert result.reply is not None
+    assert "Не удалось получить ответ" in result.reply.text
+    assert replay.reply is not None
+    assert replay.reply.text == result.reply.text
+    assert factory.calls == 1
+    runs = list((await db_session.scalars(select(LLMRun))).all())
+    assert len(runs) == 1
+    assert runs[0].status == "error"
+
+
+@pytest.mark.asyncio
 async def test_reply_appends_documentation_links_and_replays_them(
     db_session: AsyncSession,
     service: tuple[UpdateService, CountingFactory],
 ) -> None:
     update_service, factory = service
-    url = "https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-employer-addresses"
+    url = (
+        "https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-employer-addresses"
+    )
     factory.agent.documentation_links = [url]
     key, payload = make_payload("message_created:7:mid-7")
 

@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import Settings
 from backend.app.db import repositories as repo
-from backend.app.db.models import Admin, KnowledgeRefreshJob
+from backend.app.db.models import Admin, KnowledgeRefreshJob, ProcessedUpdate
 from backend.app.orchestrator.service import UpdateService
 
 
@@ -19,9 +19,29 @@ class FakeKnowledgeSync:
     job_id: int = 42
 
     async def start(
-        self, *, trigger: str, actor_max_user_id: int | None = None
+        self,
+        *,
+        trigger: str,
+        actor_max_user_id: int | None = None,
+        **_: Any,
     ) -> tuple[bool, int]:
         return self.started, self.job_id
+
+    async def start_with_status(
+        self,
+        *,
+        trigger: str,
+        actor_max_user_id: int | None = None,
+        **_: Any,
+    ) -> tuple[bool, KnowledgeRefreshJob]:
+        return self.started, KnowledgeRefreshJob(
+            id=self.job_id,
+            trigger=trigger,
+            actor_max_user_id=actor_max_user_id,
+            status="running" if not self.started else "queued",
+            stage="queued",
+            attempt=1,
+        )
 
 
 @pytest.fixture
@@ -62,6 +82,8 @@ async def test_non_admin_cannot_run_sync(
 
     assert result.reply is not None
     assert result.reply.text == "Недостаточно прав."
+    count = await db_session.scalar(select(func.count()).select_from(ProcessedUpdate))
+    assert count == 1
 
 
 @pytest.mark.asyncio
@@ -166,3 +188,103 @@ async def test_admin_add_validates_identifier(
 
     assert result.reply is not None
     assert "целым положительным" in result.reply.text
+
+
+@pytest.mark.asyncio
+async def test_redelivered_admin_add_runs_once(
+    db_session: AsyncSession,
+    settings: Settings,
+) -> None:
+    await repo.bootstrap_admins(db_session, settings.bootstrap_admin_max_user_ids)
+    service = UpdateService(settings=settings, agent_factory=object())
+    key = "message_created:10:mid-admin-add"
+    update = payload("/admin_add 45", message_id="mid-admin-add")
+
+    first = await service.process(db_session, update_key=key, payload=update)
+    await db_session.commit()
+    second = await service.process(db_session, update_key=key, payload=update)
+
+    assert first.reply is not None
+    assert second.reply is not None
+    assert second.reply.text == first.reply.text
+    admins = list((await db_session.scalars(select(Admin.max_user_id))).all())
+    assert admins == [20, 45]
+
+
+@pytest.mark.asyncio
+async def test_non_admin_cannot_add_or_remove(
+    db_session: AsyncSession,
+    settings: Settings,
+) -> None:
+    await repo.bootstrap_admins(db_session, settings.bootstrap_admin_max_user_ids)
+    service = UpdateService(settings=settings, agent_factory=object())
+
+    added = await service.process(
+        db_session,
+        update_key="message_created:11:mid-denied-add",
+        payload=payload("/admin_add 45", user_id=99, message_id="mid-denied-add"),
+    )
+    await db_session.commit()
+    removed = await service.process(
+        db_session,
+        update_key="message_created:12:mid-denied-remove",
+        payload=payload("/admin_remove 20", user_id=99, message_id="mid-denied-remove"),
+    )
+
+    assert added.reply is not None and added.reply.text == "Недостаточно прав."
+    assert removed.reply is not None and removed.reply.text == "Недостаточно прав."
+    admins = list((await db_session.scalars(select(Admin.max_user_id))).all())
+    assert admins == [20]
+
+
+@pytest.mark.asyncio
+async def test_sync_reports_current_status_on_repeated_request(
+    db_session: AsyncSession,
+    settings: Settings,
+) -> None:
+    await repo.bootstrap_admins(db_session, settings.bootstrap_admin_max_user_ids)
+    service = UpdateService(
+        settings=settings,
+        agent_factory=object(),
+        knowledge_sync=FakeKnowledgeSync(started=False, job_id=7),
+    )
+
+    result = await service.process(
+        db_session,
+        update_key="message_created:13:mid-sync-running",
+        payload=payload("/sync", message_id="mid-sync-running"),
+    )
+
+    assert result.reply is not None
+    assert "уже выполняется" in result.reply.text
+    assert "запущено" not in result.reply.text
+
+
+@pytest.mark.asyncio
+async def test_parallel_sync_updates_create_one_job(
+    db_session: AsyncSession,
+    settings: Settings,
+) -> None:
+    await repo.bootstrap_admins(db_session, settings.bootstrap_admin_max_user_ids)
+    first = await repo.create_knowledge_refresh_job(
+        db_session,
+        trigger="command",
+        actor_max_user_id=20,
+    )
+    await db_session.commit()
+    second = await repo.create_knowledge_refresh_job(
+        db_session,
+        trigger="command",
+        actor_max_user_id=20,
+    )
+    await db_session.commit()
+
+    assert first[1] is True
+    assert second[1] is False
+    assert first[0].id == second[0].id
+    job_count = await db_session.scalar(
+        select(func.count())
+        .select_from(KnowledgeRefreshJob)
+        .where(KnowledgeRefreshJob.status.in_(["queued", "running"]))
+    )
+    assert job_count == 1

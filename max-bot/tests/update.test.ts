@@ -35,6 +35,28 @@ test("updateKey is stable for duplicate polling deliveries", () => {
   assert.equal(updateKey({ ...update }), updateKey(update));
 });
 
+test("updateKey uses a stable event identifier when message id is absent", () => {
+  assert.equal(
+    updateKey({
+      update_type: "message_created",
+      timestamp: 1760000000001,
+      chat: { chat_id: 10 },
+      user: { user_id: 20 },
+      message: { body: { seq: 7, text: "hello" } }
+    }),
+    "message_created:1760000000001:7"
+  );
+  assert.equal(
+    updateKey({
+      update_type: "dialog_cleared",
+      timestamp: 1760000000002,
+      chat: { chat_id: 10 },
+      user: { user_id: 20 }
+    }),
+    "dialog_cleared:1760000000002:10"
+  );
+});
+
 test("normalizeUpdate rejects update without chat", () => {
   assert.throws(() => normalizeUpdate({ update_type: "message_created", user: { user_id: 1 } }));
 });

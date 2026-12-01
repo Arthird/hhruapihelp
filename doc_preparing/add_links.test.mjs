@@ -101,3 +101,25 @@ test("falls back to the first operation tag outside a real tag section", () => {
   );
   assert.match(linked, /#tag\/Avtorizaciya-prilozheniya\/operation\/authorize/);
 });
+
+test("does not duplicate links after multiple generations", () => {
+  const source = [
+    '<h1 id="vacancies">Поиск вакансий</h1>',
+    "",
+    "## get-vacancies",
+    "",
+    '<a id="opIdget-vacancies"></a>',
+    "",
+    "GET /vacancies",
+    "",
+  ].join("\n");
+  const operations = new Map([["get-vacancies", ["Поиск вакансий"]]]);
+
+  const first = addDocumentationLinks(source, operations);
+  const second = addDocumentationLinks(first, operations);
+  const third = addDocumentationLinks(second, operations);
+
+  assert.equal(second, first);
+  assert.equal(third, first);
+  assert.equal(first.match(/Документация:/g)?.length, 1);
+});

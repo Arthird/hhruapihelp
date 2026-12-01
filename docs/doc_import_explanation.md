@@ -54,12 +54,16 @@ Committed-файлы являются исходным снимком проек
    npx widdershins runtime/openapi.yml -o runtime/openapi.md
    ```
 
-4. Markdown копируется в `runtime/hh_api.md`.
-5. Индексатор режет документ по заголовкам, сохраняя блоки кода и metadata `source`,
+4. `add_links.mjs` разбирает OpenAPI и добавляет к каждой операции уникальную ссылку на
+   раздел Redoc. Повторный запуск не дублирует уже добавленные строки.
+5. Индексатор читает итоговый `runtime/openapi.md` и режет документ по заголовкам,
+   сохраняя блоки кода и metadata `source`,
    `section`, `endpoint`, `line_start` и `line_end`.
 6. Yandex embeddings строят векторы в отдельной таблице pgvector.
 7. Выполняется smoke retrieval. Только после успешной проверки новая версия активируется,
    а предыдущая помечается `superseded` в `knowledge_versions`.
+8. После активации итоговый Markdown копируется в `runtime/hh_api.md`; при сбое индексации
+   предыдущая рабочая копия сохраняется.
 
 Checksum скачанного YAML и checksum сгенерированного Markdown сохраняются отдельно. Если
 YAML изменился, но Markdown и модель эмбеддингов совпадают с активной версией, повторная

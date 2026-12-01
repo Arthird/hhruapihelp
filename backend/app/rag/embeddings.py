@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Sequence
+from typing import Any
 
 from grpc import StatusCode
 from llama_index.core.base.embeddings.base import BaseEmbedding
@@ -33,10 +34,10 @@ class YandexAIStudioEmbedding(BaseEmbedding):
 
     model_name: str = Field(default="text-search-doc")
     dimensions: int = Field(default=256, gt=0)
-    _sdk: object = PrivateAttr()
+    _sdk: Any = PrivateAttr()
 
     def __init__(self, *, api_key: str, folder_id: str, model_name: str, dimensions: int) -> None:
-        super().__init__(
+        super().__init__(  # type: ignore[call-arg]
             model_name=model_name,
             dimensions=dimensions,
             embed_batch_size=_EMBEDDING_BATCH_SIZE,
@@ -119,5 +120,5 @@ def build_embedding(settings: Settings) -> BaseEmbedding:
         api_key=api_key,
         api_base=settings.embedding_api_base,
         dimensions=settings.embedding_dim,
-        timeout=settings.backend_timeout_seconds,
+        timeout=settings.effective_llm_request_timeout_seconds,
     )

@@ -93,7 +93,8 @@ Backend при повторном запросе с тем же ключом в�
 
 1. Backend при каждом старте скачивает YAML с официального `HH_OPENAPI_URL` и сохраняет его
    в runtime volume.
-2. Widdershins преобразует YAML в Markdown; checksum YAML и Markdown фиксируются отдельно.
+2. Widdershins преобразует YAML в Markdown, после чего `add_links.mjs` добавляет Redoc-ссылки;
+   checksum YAML и итогового Markdown фиксируются отдельно.
 3. Если Markdown и модель эмбеддингов совпадают с активной версией, переиндексация не
    выполняется.
 4. При изменении документ разбивается на чанки по разделам и эндпоинтам; `section` и
@@ -102,15 +103,18 @@ Backend при повторном запросе с тем же ключом в�
 6. Новая версия активируется только после успешной проверки; при ошибке старая версия
    остаётся активной.
 
-Фоновое обновление координируется PostgreSQL advisory lock и записью
-`knowledge_refresh_jobs`. При старте задача не блокирует обслуживание запросов, если
-активный индекс уже существует. При ошибке выполняются три попытки с backoff; после
-исчерпания попыток `/sync_status` показывает безопасный код ошибки.
+Фоновое обновление координируется записью `knowledge_refresh_jobs` и короткими
+транзакциями. Скачивание, Widdershins, расчёт embeddings, запись pgvector и smoke retrieval
+выполняются без открытой DB-транзакции. Новая версия сначала фиксируется как `building`;
+старая остаётся `active` до атомарной активации. При ошибке выполняется до трёх попыток;
+после исчерпания попыток `/sync_status` показывает безопасный код ошибки. Прерванная
+процессом задача помечается `interrupted` при старте и запускается заново тем же job record.
 
-Административная команда `/sync` запускает тот же сервис через внутренний API, а
-`/sync_status` читает состояние последней задачи из PostgreSQL. `max-bot` проверяет роль
-через `/internal/v1/admins/status`, поэтому админ-команды могут обрабатываться транспортом
-без передачи пользовательского текста в LLM. Автоматических рассылок в MAX нет.
+Административная команда `/sync` проходит через общий идемпотентный
+`POST /internal/v1/updates`; backend резервирует событие до выполнения команды.
+`/sync_status` читает состояние последней задачи из PostgreSQL. Backend проверяет роль по
+`admins`, поэтому административный текст не передаётся в LLM. Автоматических рассылок в
+MAX нет.
 
 ## 3. Модель данных
 
@@ -216,16 +220,25 @@ bootstrap-записи и не позволяет обычной командо�
 | `conversation_id` | bigint FK | nullable | Диалог |
 | `inbound_message_id` | bigint FK → `messages.id` | nullable | Входящее сообщение |
 | `outbound_message_id` | bigint FK → `messages.id` | nullable | Ответ |
-| `status` | varchar(16) | not null | `processing`, `replied`, `delivered`, `failed`, `ignored` |
+| `status` | varchar(16) | not null | `queued`, `processing`, `replied`, `delivered`, `failed`, `ignored` |
 | `reply_text` | text | nullable | Кэш ответа для повторного запроса |
 | `reply_format` | varchar(16) | nullable | Формат кэшированного ответа |
 | `reply_attachments` | jsonb | not null default `[]` | Файлы-вложения, которые нужно повторить при replay |
 | `error_code` | varchar(64) | nullable | Ошибка обработки |
+| `processing_started_at` | timestamptz | nullable | Начало текущей попытки обработки |
+| `processing_completed_at` | timestamptz | nullable | Завершение текущей попытки обработки |
+| `processing_attempts` | integer | not null default `0` | Номер попытки, защищает от поздней финализации |
+| `lease_expires_at` | timestamptz | nullable | Срок аренды активной обработки |
+| `queue_wait_ms` | integer | nullable | Ожидание сериализации conversation |
+| `generation_ms` | integer | nullable | Время RAG/LLM-генерации |
 | `created_at` | timestamptz | not null | Получение |
 | `completed_at` | timestamptz | nullable | Завершение |
 
 `update_key` — основной механизм защиты от дублей. Вставка выполняется с обработкой
-конфликта: если ключ уже есть, backend возвращает сохранённый результат.
+конфликта: если ключ уже есть, backend возвращает сохранённый результат либо актуальный
+статус `processing`. Поля `processing_started_at`, `processing_attempts` и
+`lease_expires_at` позволяют восстановить update после аварийного завершения. Номер
+попытки защищает финальную запись от позднего результата прежнего владельца.
 
 ### 3.6. `llm_runs`
 
@@ -241,6 +254,8 @@ bootstrap-записи и не позволяет обычной командо�
 | `request_tokens` | integer | nullable | Токены запроса |
 | `response_tokens` | integer | nullable | Токены ответа |
 | `latency_ms` | integer | nullable | Задержка |
+| `pipeline_latency_ms` | integer | nullable | Полное время RAG/LLM pipeline |
+| `queue_wait_ms` | integer | nullable | Ожидание порядка сообщений в conversation |
 | `status` | varchar(16) | not null | `success`, `error` |
 | `error_code` | varchar(64) | nullable | Код ошибки |
 | `created_at` | timestamptz | not null | Время |
@@ -422,10 +437,22 @@ POST   /internal/v1/knowledge/refresh?actor_max_user_id=<id>
 GET    /internal/v1/knowledge/status?actor_max_user_id=<id>
 ```
 
-`max-bot` проверяет admin fast-path через `admins/status`, выполняет команду и подтверждает
-update через `admins/commands/ack`. Если пользователь не администратор, backend возвращает
-стандартный отказ из обработчика update. `/knowledge/refresh` только запускает фоновую
-задачу; прогресс читается через `/knowledge/status`.
+`max-bot` передаёт административные команды через общий `/internal/v1/updates`. Backend
+атомарно резервирует update в `processed_updates` до выполнения `/sync`, `/admin_add` или
+`/admin_remove`, поэтому повторная доставка возвращает сохранённый ответ без повторного
+действия. Отказ неадминистратору завершает update как обычный ответ. `/knowledge/refresh`
+оставлен для совместимости и запускает ту же фоновую задачу; прогресс читается через
+`/knowledge/status`.
+
+`GET /internal/v1/updates/{update_key}/status` возвращает `reply`, если он уже сохранён, либо
+`status=processing`/`queued`. Транспорт использует его после клиентского timeout или повторной
+доставки, поэтому поздний серверный ответ не приводит к повторной генерации. Отдельный
+`AbortController` создаётся на каждую HTTP-попытку; timeout и SIGTERM прекращают ожидание.
+
+В `llm_runs.latency_ms` сохраняется длительность ответа модели, в
+`pipeline_latency_ms` — весь RAG/LLM pipeline, а в `queue_wait_ms` — ожидание порядка
+сообщений внутри conversation. Latency сохранения доступна по логам
+`update_pipeline_completed`.
 
 ### `GET /health`
 

@@ -81,6 +81,7 @@ MAX API  ◄── long polling ──  max-bot (TypeScript)
 
 7. Индекс документации скачивается и строится автоматически при старте backend. Проверяйте
    готовность через `/health`; после первичной индексации сервис станет healthy.
+
 8. Постройте индекс документации:
 
    ```bash
@@ -153,7 +154,13 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 | `MAX_ADMIN_USER_IDS`                |          да | Глобальные bootstrap-администраторы через запятую.                                              | `123456789,987654321`                                            |
 | `BACKEND_BASE_URL`                  |          да | Адрес backend для `max-bot`; в compose переопределяется на `http://backend:8000`.               | `http://backend:8000`                                            |
 | `INTERNAL_API_TOKEN`                |          да | Длинный случайный токен для запросов `max-bot → backend`.                                       | `change-me-long-random-value`                                    |
-| `BACKEND_TIMEOUT_SECONDS`           |         нет | Таймаут вызова backend, секунды.                                                                | `60`                                                             |
+| `BACKEND_HTTP_TIMEOUT_SECONDS`      |         нет | Таймаут одной HTTP-попытки `max-bot → backend`, секунды.                                         | `310`                                                            |
+| `BACKEND_RETRY_ATTEMPTS`            |         нет | Число HTTP-попыток для сетевых ошибок, `429` и `5xx`.                                            | `3`                                                              |
+| `BACKEND_STATUS_POLL_TIMEOUT_SECONDS` |       нет | Сколько транспорт ждёт сохранённый результат update в статусе `processing`.                      | `310`                                                            |
+| `LLM_REQUEST_TIMEOUT_SECONDS`       |         нет | Таймаут одного запроса к YandexGPT/embedding endpoint, секунды.                                  | `120`                                                            |
+| `LLM_PIPELINE_TIMEOUT_SECONDS`      |         нет | Общий дедлайн RAG + LLM для одного сообщения, секунды.                                           | `300`                                                            |
+| `UPDATE_PROCESSING_LEASE_SECONDS`   |         нет | Срок аренды processing-update; после него задача может быть восстановлена при повторной доставке. | `600`                                                            |
+| `UPDATE_PROCESSING_MAX_ATTEMPTS`    |         нет | Максимум захватов одного update при аварийном завершении.                                        | `3`                                                              |
 | `POSTGRES_DB`                       |          да | Имя базы данных.                                                                                | `hh_api_help`                                                    |
 | `POSTGRES_USER`                     |          да | Пользователь PostgreSQL.                                                                        | `hh_api_help`                                                    |
 | `POSTGRES_PASSWORD`                 |          да | Пароль PostgreSQL.                                                                              | `change-me`                                                      |
@@ -172,6 +179,7 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 | `KNOWLEDGE_SOURCE_PATH`             |         нет | Runtime-копия Markdown после Widdershins.                                                       | `/app/runtime/knowledge/openapi.md`                              |
 | `KNOWLEDGE_PATH`                    |         нет | Рабочая Markdown-копия для чанкинга и индексации.                                               | `/app/runtime/knowledge/hh_api.md`                               |
 | `WIDDERSHINS_BIN`                   |         нет | Исполняемый файл Widdershins в backend-контейнере.                                              | `/app/doc_preparing/node_modules/.bin/widdershins`               |
+| `ADD_LINKS_SCRIPT`                  |         нет | Скрипт добавления Redoc-ссылок в автоматическом pipeline.                                       | `/app/doc_preparing/add_links.mjs`                               |
 | `KNOWLEDGE_REFRESH_TIMEOUT_SECONDS` |         нет | Таймаут скачивания и конвертации, секунды.                                                      | `120`                                                            |
 | `PROMPT_PATH`                       |         нет | Начальный системный промпт.                                                                     | `prompts/initial.md`                                             |
 | `RAG_TOP_K`                         |         нет | Сколько чанков передавать модели.                                                               | `5`                                                              |
@@ -189,9 +197,10 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 ## Индексация документации
 
 Backend скачивает актуальный YAML с `HH_OPENAPI_URL` при каждом старте, конвертирует его
-Widdershins в Markdown и хранит runtime-копии в Docker volume `knowledge_runtime`. Если
-checksum Markdown изменился, новая версия строится в отдельной pgvector-таблице и
-активируется только после успешного smoke retrieval. Подробности импорта:
+Widdershins в Markdown, добавляет Redoc-ссылки через `doc_preparing/add_links.mjs` и хранит
+runtime-копии в Docker volume `knowledge_runtime`. Если итоговый checksum Markdown
+изменился, новая версия строится в отдельной pgvector-таблице и активируется только после
+успешного smoke retrieval. Подробности импорта:
 `docs/doc_import_explanation.md`.
 
 Команда администратора `/sync` запускает тот же конвейер в фоне, `/sync_status` показывает
@@ -249,6 +258,21 @@ Backend возвращает готовый ответ, но сам в MAX ни�
 }
 ```
 
+Пока генерация выполняется, повторный `POST` с тем же ключом возвращает
+`status: "processing"` и `reply: null`, не запуская модель второй раз. `max-bot` ограниченно
+опрашивает `GET /internal/v1/updates/<url-encoded-key>/status`; готовый сохранённый ответ
+затем отправляется один раз. Полноценная очередь с отдельным worker относится к следующему
+этапу, поэтому текущий HTTP-запрос может оставаться открытым до завершения генерации.
+
+### Транзакции и таймауты
+
+`UpdateService` разделяет обработку на три фазы: короткая фиксация входящего сообщения,
+генерация без открытой ORM-транзакции и отдельная короткая фиксация результата. Блокировка
+диалога держит порядок ответов одного conversation, но не блокирует сохранение входящих
+сообщений, включая второе сообщение того же пользователя. Ошибка или таймаут LLM
+сохраняются как понятный ответ и один `llm_runs`, а не оставляют update в вечном
+`processing`.
+
 После успешной отправки транспорт подтверждает доставку:
 
 ```http
@@ -271,6 +295,26 @@ POST   /internal/v1/admins/commands/ack
 POST   /internal/v1/knowledge/refresh?actor_max_user_id=<id>
 GET    /internal/v1/knowledge/status?actor_max_user_id=<id>
 ```
+
+`max-bot` передаёт `/sync` и управление администраторами через общий
+`POST /internal/v1/updates`. Ключ события резервируется в `processed_updates` до выполнения
+команды; повторная доставка возвращает сохранённый ответ, а отказ неадминистратору также
+завершает update. `/admins/commands/ack` сохранён для совместимости старых клиентов.
+
+Если после обновления меняются backend-код или Dockerfile, пересоберите образы и пересоздайте
+контейнеры:
+
+```bash
+docker compose build backend max-bot
+docker compose up -d --force-recreate backend max-bot
+```
+
+Миграция `0006_single_running_refresh` применяется автоматически при старте backend и
+разрешает не более одного задания `queued`/`running` одновременно.
+Миграция `0007_update_processing_lease` добавляет lease обработки update и уникальные
+индексы для входящего сообщения и `llm_runs`; повторная обработка не создаёт дубликаты.
+Перед миграцией удалите старые дубли `messages.update_key` и `llm_runs.update_key`, если
+они есть: новые уникальные индексы намеренно не скрывают нарушение инварианта.
 
 ## Ограничения MAX и принятые меры
 
@@ -327,12 +371,17 @@ docker compose config --quiet
 
 Результаты финальной проверки:
 
-- backend-тесты: 22/22, `ruff check` и `ruff format --check` проходят;
-- TypeScript: 8/8 тестов, `typecheck`, `lint` и `build` проходят;
+- backend-тесты: 67 backend-тестов; 41 unit проходит без БД, 26 PostgreSQL-сценариев
+  выполняется при `TEST_DATABASE_URL`; все 67/67 прошли на PostgreSQL 18.
+  `ruff check`, `ruff format --check` и `mypy` проходят;
+- MAX Bot: 22/22 теста, `typecheck`, `lint` и `build` проходят;
+- генератор Redoc-ссылок: 6/6 тестов;
 - `smoke_llm`: tool calling доступен, embedding-размерность 256;
 - RAG-ответ на вопрос о вакансиях находит `get-vacancies`, возвращает JSON-вложения, а
   найденные источники сохраняются в `llm_runs`;
-- `alembic upgrade head` проверен на отдельной пустой БД PostgreSQL 17 с pgvector;
+- `alembic upgrade head` проверен на отдельной пустой БД PostgreSQL 17 с pgvector. Полный
+  прогон на локальном PostgreSQL 18 остановился из-за отсутствия системного `pgvector`, поэтому
+  миграция `0007` проверена отдельно после `alembic stamp`.
 - сервисы `db`, `backend` и `max-bot` запускаются через `docker compose` и проходят
   healthcheck.
 

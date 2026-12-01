@@ -45,11 +45,11 @@ def test_invalid_overlap_is_rejected() -> None:
 
 
 def test_documentation_url_is_copied_to_every_part_of_long_section() -> None:
-    url = "https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-employer-addresses"
-    text = (
-        "## get-employer-addresses\n\n"
-        f"Документация: {url}\n\n"
-        + "\n".join(f"Строка {index} " + "x" * 80 for index in range(12))
+    url = (
+        "https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-employer-addresses"
+    )
+    text = f"## get-employer-addresses\n\nДокументация: {url}\n\n" + "\n".join(
+        f"Строка {index} " + "x" * 80 for index in range(12)
     )
 
     chunks = split_markdown(text, max_chars=300, overlap_chars=20)

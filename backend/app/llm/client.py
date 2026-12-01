@@ -27,7 +27,7 @@ def build_llm(settings: Settings) -> OpenAILike:
         },
         is_chat_model=True,
         is_function_calling_model=True,
-        timeout=settings.backend_timeout_seconds,
+        timeout=settings.effective_llm_request_timeout_seconds,
         max_retries=2,
         temperature=0.1,
         context_window=32000,

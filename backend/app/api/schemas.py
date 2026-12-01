@@ -65,6 +65,11 @@ class ReplyOut(BaseModel):
 class UpdateOut(BaseModel):
     reply: ReplyOut | None = None
     already_delivered: bool = False
+    reset: bool = False
+    status: Literal[
+        "queued", "processing", "replied", "delivered", "failed", "ignored", "unknown"
+    ] = "replied"
+    retry_after_seconds: float | None = None
 
 
 class DeliveredOut(BaseModel):

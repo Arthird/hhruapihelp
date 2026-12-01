@@ -98,8 +98,7 @@ def fake_retrieve(monkeypatch: pytest.MonkeyPatch) -> None:
                     "section": "get-vacancies",
                     "endpoint": "GET /vacancies",
                     "documentation_url": (
-                        "https://api.hh.ru/openapi/redoc"
-                        "#tag/Poisk-vakansij/operation/get-vacancies"
+                        "https://api.hh.ru/openapi/redoc#tag/Poisk-vakansij/operation/get-vacancies"
                     ),
                 },
             )

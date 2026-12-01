@@ -11,6 +11,8 @@ const OPERATION_HEADING_RE = /^## ([A-Za-z0-9_.-]+)\s*$/;
 const OPERATION_ANCHOR_RE = /^<a id="opId([^"]+)"><\/a>\s*$/;
 const H1_RE = /^<h1[^>]*>(.*?)<\/h1>\s*$/;
 const DOCUMENTATION_LINE_RE = /^\s*Документация:\s+https:\/\/api\.hh\.ru\/openapi\/redoc(?:#\S+)?\s*$/;
+const DOCUMENTATION_BLOCK_RE =
+  /(?:^|\n)\s*Документация:\s+https:\/\/api\.hh\.ru\/openapi\/redoc(?:#\S+)?[ \t]*(?=\n|$)/g;
 const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete", "options", "head"]);
 
 export function safeSlugify(value) {
@@ -51,7 +53,7 @@ export function extractOperationTags(spec) {
 }
 
 export function addDocumentationLinks(markdown, operations) {
-  const normalized = markdown.replace(/\r\n/g, "\n");
+  const normalized = markdown.replace(/\r\n/g, "\n").replace(DOCUMENTATION_BLOCK_RE, "");
   const hasTrailingNewline = normalized.endsWith("\n");
   const lines = (hasTrailingNewline ? normalized.slice(0, -1) : normalized).split("\n");
   const output = [];
@@ -87,7 +89,11 @@ export function addDocumentationLinks(markdown, operations) {
     const tags = operations.get(heading[1]);
     const selectedTag = tags.includes(currentSection) ? currentSection : tags[0];
     output.push(line);
-    const middle = lines.slice(index + 1, anchorIndex).filter((item) => !DOCUMENTATION_LINE_RE.test(item));
+    const middle = lines.slice(index + 1, anchorIndex).filter((item) => {
+      if (DOCUMENTATION_LINE_RE.test(item)) return false;
+      DOCUMENTATION_LINE_RE.lastIndex = 0;
+      return true;
+    });
     while (middle.length > 1 && middle[0].trim() === "") middle.shift();
     while (middle.length > 1 && middle[middle.length - 1].trim() === "") middle.pop();
     if (selectedTag) {

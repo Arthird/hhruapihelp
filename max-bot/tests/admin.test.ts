@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { tryHandleAdminCommand } from "../src/handler.js";
+import { safeHandle, tryHandleAdminCommand } from "../src/handler.js";
 
 const update = {
   update_type: "message_created",
@@ -16,7 +16,7 @@ const update = {
   }
 };
 
-test("tryHandleAdminCommand rejects non-admin commands", async () => {
+test("tryHandleAdminCommand routes non-admin commands through the idempotent backend flow", async () => {
   const sent: Array<{ chatId: number; text: string }> = [];
   const bot = {
     api: {
@@ -26,19 +26,20 @@ test("tryHandleAdminCommand rejects non-admin commands", async () => {
     }
   } as any;
   const backend = {
-    isAdmin: async () => false,
-    refreshKnowledge: async () => {
-      throw new Error("must not be called");
-    }
+    submit: async () => ({
+      reply: { text: "Недостаточно прав." },
+      already_delivered: false
+    }),
+    delivered: async () => undefined
   } as any;
 
   assert.equal(await tryHandleAdminCommand(bot, update, backend), true);
   assert.deepEqual(sent, [{ chatId: 10, text: "Недостаточно прав." }]);
 });
 
-test("tryHandleAdminCommand starts sync for admin", async () => {
+test("tryHandleAdminCommand sends the backend sync reply before acknowledging it", async () => {
   const sent: string[] = [];
-  const acked: string[] = [];
+  const calls: string[] = [];
   const bot = {
     api: {
       sendMessageToChat: async (_chatId: number, text: string) => {
@@ -47,22 +48,77 @@ test("tryHandleAdminCommand starts sync for admin", async () => {
     }
   } as any;
   const backend = {
-    isAdmin: async () => true,
-    refreshKnowledge: async () => ({ job_id: 7, started: true }),
-    ackAdminCommand: async (payload: { update_key: string }) => {
-      acked.push(payload.update_key);
+    submit: async (_update: unknown, key: string) => {
+      calls.push(`submit:${key}`);
+      return {
+        reply: {
+          text: "Обновление знаний запущено. Job ID: 7. Проверить состояние: /sync_status."
+        },
+        already_delivered: false
+      };
+    },
+    delivered: async (key: string) => {
+      calls.push(`delivered:${key}`);
     }
   } as any;
 
   assert.equal(await tryHandleAdminCommand(bot, update, backend), true);
   assert.match(sent[0] ?? "", /запущено/);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(acked, ["message_created:1:mid-1"]);
+  assert.deepEqual(calls, [
+    "submit:message_created:1:mid-1",
+    "delivered:message_created:1:mid-1"
+  ]);
+});
+
+test("tryHandleAdminCommand skips the action when the backend reports a redelivery", async () => {
+  const sent: string[] = [];
+  let submits = 0;
+  const bot = {
+    api: {
+      sendMessageToChat: async (_chatId: number, text: string) => {
+        sent.push(text);
+      }
+    }
+  } as any;
+  const backend = {
+    submit: async () => {
+      submits += 1;
+      return { reply: null, already_delivered: true };
+    }
+  } as any;
+
+  assert.equal(await tryHandleAdminCommand(bot, update, backend), true);
+  assert.equal(submits, 1);
+  assert.deepEqual(sent, []);
+});
+
+test("safeHandle reports backend failures without leaking details", async () => {
+  const sent: string[] = [];
+  const bot = {
+    api: {
+      sendMessageToChat: async (_chatId: number, text: string) => {
+        sent.push(text);
+      }
+    }
+  } as any;
+  const backend = {
+    submit: async () => {
+      throw new Error("secret backend detail");
+    }
+  } as any;
+
+  await safeHandle(bot, update, backend);
+
+  assert.deepEqual(sent, ["Сервис временно недоступен. Попробуйте позже."]);
 });
 
 test("tryHandleAdminCommand accepts only known admin commands", async () => {
+  let submissions = 0;
   const backend = {
-    isAdmin: async () => true
+    submit: async () => {
+      submissions += 1;
+      return { reply: null, already_delivered: false };
+    }
   } as any;
 
   assert.equal(
@@ -80,4 +136,5 @@ test("tryHandleAdminCommand accepts only known admin commands", async () => {
     ),
     false
   );
+  assert.equal(submissions, 0);
 });

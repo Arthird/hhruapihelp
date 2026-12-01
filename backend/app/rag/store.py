@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
-from llama_index.core.schema import TextNode
+from llama_index.core.schema import BaseNode, TextNode
 from llama_index.core.vector_stores.types import (
     MetadataFilter,
     MetadataFilters,
@@ -85,7 +86,7 @@ async def retrieve(
         )
     )
     chunks: list[RetrievedChunk] = []
-    for node, score in zip(result.nodes, result.similarities or [], strict=False):
+    for node, score in zip(result.nodes or [], result.similarities or [], strict=False):
         metadata = dict(node.metadata or {})
         chunks.append(
             RetrievedChunk(
@@ -108,4 +109,4 @@ async def insert_nodes(
         raise ValueError("nodes and embeddings must have equal length")
     for node, vector in zip(nodes, embeddings, strict=True):
         node.embedding = vector
-    await store.async_add(nodes)
+    await store.async_add(cast("list[BaseNode]", nodes))
