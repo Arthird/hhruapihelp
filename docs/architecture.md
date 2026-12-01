@@ -335,6 +335,7 @@ bootstrap-записи и не позволяет обычной командо�
   "source": "hh_api.md",
   "section": "Вакансии",
   "endpoint": "GET /vacancies",
+  "documentation_url": "https://api.hh.ru/openapi/redoc#tag/Poisk-vakansij/operation/get-vacancies",
   "line_start": 1200,
   "line_end": 1280,
   "score": 0.87
@@ -342,8 +343,10 @@ bootstrap-записи и не позволяет обычной командо�
 ```
 
 Metadata обязательна для диагностики: разработчик должен понимать, откуда взялся ответ.
-Показывать раздел пользователю не обязательно, а backend не дописывает источник в текст
-автоматически.
+Backend добавляет в конец ответа на API-вопрос до трёх ссылок на найденные операции
+`https://api.hh.ru/openapi/redoc`. Если конкретный метод определить нельзя, используется
+корневая страница документации. `documentation_url` извлекается из подготовленного
+Markdown и сохраняется в metadata каждого чанка.
 
 Промпт:
 

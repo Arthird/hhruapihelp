@@ -399,6 +399,8 @@ POST https://api.hh.ru/token
 
 ## authorize
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Avtorizaciya-prilozheniya/operation/authorize
+
 <a id="opIdauthorize"></a>
 
 > Code samples
@@ -683,6 +685,8 @@ OauthToken
 
 ## invalidate-token
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Avtorizaciya-rabotodatelya/operation/invalidate-token
+
 <a id="opIdinvalidate-token"></a>
 
 > Code samples
@@ -910,6 +914,8 @@ OauthToken
 Методы для работы с черновиками вакансий
 
 ## search-for-vacancy-draft-duplicates
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chernoviki-vakansij/operation/search-for-vacancy-draft-duplicates
 
 <a id="opIdsearch-for-vacancy-draft-duplicates"></a>
 
@@ -1145,6 +1151,8 @@ OauthToken
 </aside>
 
 ## get-vacancy-draft
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chernoviki-vakansij/operation/get-vacancy-draft
 
 <a id="opIdget-vacancy-draft"></a>
 
@@ -1603,6 +1611,8 @@ OauthToken
 </aside>
 
 ## change-vacancy-draft
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chernoviki-vakansij/operation/change-vacancy-draft
 
 <a id="opIdchange-vacancy-draft"></a>
 
@@ -2203,6 +2213,8 @@ OauthToken
 
 ## delete-vacancy-draft
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chernoviki-vakansij/operation/delete-vacancy-draft
+
 <a id="opIddelete-vacancy-draft"></a>
 
 > Code samples
@@ -2420,6 +2432,8 @@ OauthToken
 </aside>
 
 ## disable-automatic-vacancy-publication
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chernoviki-vakansij/operation/disable-automatic-vacancy-publication
 
 <a id="opIddisable-automatic-vacancy-publication"></a>
 
@@ -2651,6 +2665,8 @@ OauthToken
 </aside>
 
 ## create-vacancy-draft
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chernoviki-vakansij/operation/create-vacancy-draft
 
 <a id="opIdcreate-vacancy-draft"></a>
 
@@ -3219,6 +3235,8 @@ OauthToken
 
 ## get-vacancy-draft-list
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chernoviki-vakansij/operation/get-vacancy-draft-list
+
 <a id="opIdget-vacancy-draft-list"></a>
 
 > Code samples
@@ -3602,6 +3620,8 @@ OauthToken
 
 ## publish-vacancy-from-draft
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chernoviki-vakansij/operation/publish-vacancy-from-draft
+
 <a id="opIdpublish-vacancy-from-draft"></a>
 
 > Code samples
@@ -3835,6 +3855,8 @@ OauthToken
 Методы для работы с менеджерами работодателя
 
 ## get-employer-manager-limits
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Menedzhery-rabotodatelya/operation/get-employer-manager-limits
 
 <a id="opIdget-employer-manager-limits"></a>
 
@@ -4079,6 +4101,8 @@ OauthToken
 
 ## get-manager-accounts
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Menedzhery-rabotodatelya/operation/get-manager-accounts
+
 <a id="opIdget-manager-accounts"></a>
 
 > Code samples
@@ -4307,6 +4331,8 @@ OauthToken
 </aside>
 
 ## get-employer-manager-types
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Menedzhery-rabotodatelya/operation/get-employer-manager-types
 
 <a id="opIdget-employer-manager-types"></a>
 
@@ -4550,6 +4576,8 @@ OauthToken
 </aside>
 
 ## get-employer-managers
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Menedzhery-rabotodatelya/operation/get-employer-managers
 
 <a id="opIdget-employer-managers"></a>
 
@@ -4812,6 +4840,8 @@ OauthToken
 </aside>
 
 ## add-employer-manager
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Menedzhery-rabotodatelya/operation/add-employer-manager
 
 <a id="opIdadd-employer-manager"></a>
 
@@ -5119,6 +5149,8 @@ OauthToken
 
 ## get-manager-settings
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Menedzhery-rabotodatelya/operation/get-manager-settings
+
 <a id="opIdget-manager-settings"></a>
 
 > Code samples
@@ -5350,6 +5382,8 @@ OauthToken
 </aside>
 
 ## edit-employer-manager
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Menedzhery-rabotodatelya/operation/edit-employer-manager
 
 <a id="opIdedit-employer-manager"></a>
 
@@ -5634,6 +5668,8 @@ OauthToken
 
 ## get-employer-manager
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Menedzhery-rabotodatelya/operation/get-employer-manager
+
 <a id="opIdget-employer-manager"></a>
 
 > Code samples
@@ -5903,6 +5939,8 @@ OauthToken
 
 ## delete-employer-manager
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Menedzhery-rabotodatelya/operation/delete-employer-manager
+
 <a id="opIddelete-employer-manager"></a>
 
 > Code samples
@@ -6134,6 +6172,8 @@ OauthToken
 
 ## get-industries
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-industries
+
 <a id="opIdget-industries"></a>
 
 > Code samples
@@ -6351,6 +6391,8 @@ OauthToken
 </aside>
 
 ## get-dictionaries
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-dictionaries
 
 <a id="opIdget-dictionaries"></a>
 
@@ -8080,6 +8122,8 @@ OauthToken
 
 ## get-professional-roles-dictionary
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-professional-roles-dictionary
+
 <a id="opIdget-professional-roles-dictionary"></a>
 
 > Code samples
@@ -8307,6 +8351,8 @@ OauthToken
 
 ## get-languages
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-languages
+
 <a id="opIdget-languages"></a>
 
 > Code samples
@@ -8528,6 +8574,8 @@ OauthToken
 
 ## get-locales
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-locales
+
 <a id="opIdget-locales"></a>
 
 > Code samples
@@ -8745,6 +8793,8 @@ OauthToken
 </aside>
 
 ## get-all-districts
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-all-districts
 
 <a id="opIdget-all-districts"></a>
 
@@ -8966,6 +9016,8 @@ OauthToken
 </aside>
 
 ## get-metro-stations
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-metro-stations
 
 <a id="opIdget-metro-stations"></a>
 
@@ -9198,6 +9250,8 @@ OauthToken
 </aside>
 
 ## get-metro-stations-in-city
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-metro-stations-in-city
 
 <a id="opIdget-metro-stations-in-city"></a>
 
@@ -9444,6 +9498,8 @@ OauthToken
 
 ## get-countries
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-countries
+
 <a id="opIdget-countries"></a>
 
 > Code samples
@@ -9661,6 +9717,8 @@ OauthToken
 </aside>
 
 ## get-areas-from-specified
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-areas-from-specified
 
 <a id="opIdget-areas-from-specified"></a>
 
@@ -9907,6 +9965,8 @@ OauthToken
 </aside>
 
 ## get-areas
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Obshie-spravochniki/operation/get-areas
 
 <a id="opIdget-areas"></a>
 
@@ -10158,6 +10218,8 @@ OauthToken
 Методы для работы с адресами работодателя
 
 ## get-employer-addresses
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-employer-addresses
 
 <a id="opIdget-employer-addresses"></a>
 
@@ -10435,6 +10497,8 @@ OauthToken
 
 ## get-address
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Adresa-rabotodatelya/operation/get-address
+
 <a id="opIdget-address"></a>
 
 > Code samples
@@ -10692,6 +10756,8 @@ OauthToken
 
 ## get-positions-suggestions
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki/operation/get-positions-suggestions
+
 <a id="opIdget-positions-suggestions"></a>
 
 > Code samples
@@ -10937,6 +11003,8 @@ OauthToken
 </aside>
 
 ## get-area-leaves-suggests
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki/operation/get-area-leaves-suggests
 
 <a id="opIdget-area-leaves-suggests"></a>
 
@@ -11191,6 +11259,8 @@ OauthToken
 
 ## get-fields-of-study-suggestions
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki/operation/get-fields-of-study-suggestions
+
 <a id="opIdget-fields-of-study-suggestions"></a>
 
 > Code samples
@@ -11432,6 +11502,8 @@ OauthToken
 
 ## get-professional-roles-suggests
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki/operation/get-professional-roles-suggests
+
 <a id="opIdget-professional-roles-suggests"></a>
 
 > Code samples
@@ -11651,6 +11723,8 @@ OauthToken
 </aside>
 
 ## get-educational-institutions-suggests
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki/operation/get-educational-institutions-suggests
 
 <a id="opIdget-educational-institutions-suggests"></a>
 
@@ -11901,6 +11975,8 @@ OauthToken
 
 ## get-vacancy-positions-suggests
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki/operation/get-vacancy-positions-suggests
+
 <a id="opIdget-vacancy-positions-suggests"></a>
 
 > Code samples
@@ -12126,6 +12202,8 @@ OauthToken
 </aside>
 
 ## get-skill-set-suggests
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki/operation/get-skill-set-suggests
 
 <a id="opIdget-skill-set-suggests"></a>
 
@@ -12373,6 +12451,8 @@ OauthToken
 </aside>
 
 ## get-areas-suggests
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki/operation/get-areas-suggests
 
 <a id="opIdget-areas-suggests"></a>
 
@@ -12631,6 +12711,8 @@ OauthToken
 Методы для просмотра информации об авторизованном менеджере
 
 ## get-available-vacancy-types
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Informaciya-o-menedzhere/operation/get-available-vacancy-types
 
 <a id="opIdget-available-vacancy-types"></a>
 
@@ -12911,6 +12993,8 @@ OauthToken
 
 ## get-current-user-info
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Informaciya-o-soiskatele/operation/get-current-user-info
+
 <a id="opIdget-current-user-info"></a>
 
 > Code samples
@@ -13127,6 +13211,8 @@ OauthToken
 Методы для получения информации о компании текущего менеджера
 
 ## get-vacancy-branded-templates-list
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Informaciya-o-rabotodatele/operation/get-vacancy-branded-templates-list
 
 <a id="opIdget-vacancy-branded-templates-list"></a>
 
@@ -13351,6 +13437,8 @@ OauthToken
 </aside>
 
 ## get-employer-vacancy-areas
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Informaciya-o-rabotodatele/operation/get-employer-vacancy-areas
 
 <a id="opIdget-employer-vacancy-areas"></a>
 
@@ -13602,6 +13690,8 @@ OauthToken
 
 ## get-employer-departments
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Informaciya-o-rabotodatele/operation/get-employer-departments
+
 <a id="opIdget-employer-departments"></a>
 
 > Code samples
@@ -13843,6 +13933,8 @@ OauthToken
 
 ## get-tests-dictionary
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Informaciya-o-rabotodatele/operation/get-tests-dictionary
+
 <a id="opIdget-tests-dictionary"></a>
 
 > Code samples
@@ -14083,6 +14175,8 @@ OauthToken
 Сохраненный поиск (автопоиск) — это сохраненный набор параметров поиска, по которому можно отслеживать новые резюме по заданному запросу. Помимо сохранения параметров поисковых запросов, автопоиск позволяет получать оповещения о новых результатах поиска. Для удобства автопоиску можно задавать имя
 
 ## get-saved-resume-searches
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Sohranennye-poiski-rezyume/operation/get-saved-resume-searches
 
 <a id="opIdget-saved-resume-searches"></a>
 
@@ -14328,6 +14422,8 @@ OauthToken
 </aside>
 
 ## create-saved-resume-search
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Sohranennye-poiski-rezyume/operation/create-saved-resume-search
 
 <a id="opIdcreate-saved-resume-search"></a>
 
@@ -14702,6 +14798,8 @@ OauthToken
 
 ## get-saved-resume-search
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Sohranennye-poiski-rezyume/operation/get-saved-resume-search
+
 <a id="opIdget-saved-resume-search"></a>
 
 > Code samples
@@ -14941,6 +15039,8 @@ OauthToken
 </aside>
 
 ## update-saved-resume-search
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Sohranennye-poiski-rezyume/operation/update-saved-resume-search
 
 <a id="opIdupdate-saved-resume-search"></a>
 
@@ -15187,6 +15287,8 @@ OauthToken
 
 ## delete-saved-resume-search
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Sohranennye-poiski-rezyume/operation/delete-saved-resume-search
+
 <a id="opIddelete-saved-resume-search"></a>
 
 > Code samples
@@ -15404,6 +15506,8 @@ OauthToken
 </aside>
 
 ## move-saved-resume-search
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Sohranennye-poiski-rezyume/operation/move-saved-resume-search
 
 <a id="opIdmove-saved-resume-search"></a>
 
@@ -15664,6 +15768,8 @@ OauthToken
 Чтобы получить в ответе только кластеры, без стандартной поисковой выдачи, укажите в запросе `?per_page=0`
 
 ## get-vacancies
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Poisk-vakansij/operation/get-vacancies
 
 <a id="opIdget-vacancies"></a>
 
@@ -16491,6 +16597,8 @@ OauthToken
 
 ## get-vacancies-related-to-vacancy
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Poisk-vakansij/operation/get-vacancies-related-to-vacancy
+
 <a id="opIdget-vacancies-related-to-vacancy"></a>
 
 > Code samples
@@ -17313,6 +17421,8 @@ OauthToken
 </aside>
 
 ## get-vacancies-similar-to-vacancy
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Poisk-vakansij/operation/get-vacancies-similar-to-vacancy
 
 <a id="opIdget-vacancies-similar-to-vacancy"></a>
 
@@ -18142,6 +18252,8 @@ OauthToken
 
 ## get-prolongation-vacancy-info
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/get-prolongation-vacancy-info
+
 <a id="opIdget-prolongation-vacancy-info"></a>
 
 > Code samples
@@ -18404,6 +18516,8 @@ OauthToken
 
 ## vacancy-prolongation
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/vacancy-prolongation
+
 <a id="opIdvacancy-prolongation"></a>
 
 > Code samples
@@ -18643,6 +18757,8 @@ OauthToken
 </aside>
 
 ## get-hidden-vacancies
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/get-hidden-vacancies
 
 <a id="opIdget-hidden-vacancies"></a>
 
@@ -18977,6 +19093,8 @@ OauthToken
 </aside>
 
 ## publish-vacancy
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/publish-vacancy
 
 <a id="opIdpublish-vacancy"></a>
 
@@ -19671,6 +19789,8 @@ OauthToken
 
 ## get-vacancy-upgrade-list
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/get-vacancy-upgrade-list
+
 <a id="opIdget-vacancy-upgrade-list"></a>
 
 > Code samples
@@ -19959,6 +20079,8 @@ OauthToken
 </aside>
 
 ## get-active-vacancy-list
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/get-active-vacancy-list
 
 <a id="opIdget-active-vacancy-list"></a>
 
@@ -20515,6 +20637,8 @@ OauthToken
 
 ## get-vacancy-visitors
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/get-vacancy-visitors
+
 <a id="opIdget-vacancy-visitors"></a>
 
 > Code samples
@@ -21043,6 +21167,8 @@ OauthToken
 
 ## add-vacancy-to-hidden
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/add-vacancy-to-hidden
+
 <a id="opIdadd-vacancy-to-hidden"></a>
 
 > Code samples
@@ -21281,6 +21407,8 @@ OauthToken
 
 ## restore-vacancy-from-hidden
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/restore-vacancy-from-hidden
+
 <a id="opIdrestore-vacancy-from-hidden"></a>
 
 > Code samples
@@ -21504,6 +21632,8 @@ OauthToken
 </aside>
 
 ## get-vacancy-conditions
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/get-vacancy-conditions
 
 <a id="opIdget-vacancy-conditions"></a>
 
@@ -21964,6 +22094,8 @@ OauthToken
 
 ## get-archived-vacancies
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/get-archived-vacancies
+
 <a id="opIdget-archived-vacancies"></a>
 
 > Code samples
@@ -22301,6 +22433,8 @@ OauthToken
 
 ## add-vacancy-to-archive
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/add-vacancy-to-archive
+
 <a id="opIdadd-vacancy-to-archive"></a>
 
 > Code samples
@@ -22538,6 +22672,8 @@ OauthToken
 </aside>
 
 ## edit-vacancy
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/edit-vacancy
 
 <a id="opIdedit-vacancy"></a>
 
@@ -23127,6 +23263,8 @@ OauthToken
 
 ## get-vacancy-stats
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Upravlenie-vakansiyami/operation/get-vacancy-stats
+
 <a id="opIdget-vacancy-stats"></a>
 
 > Code samples
@@ -23390,6 +23528,8 @@ OauthToken
 Описание полей колбэков находится в разделе [Callbacks](#callbacks)
 
 ## change-webhook-subscription
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Webhook-API/operation/change-webhook-subscription
 
 <a id="opIdchange-webhook-subscription"></a>
 
@@ -23658,6 +23798,8 @@ OauthToken
 
 ## cancel-webhook-subscription
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Webhook-API/operation/cancel-webhook-subscription
+
 <a id="opIdcancel-webhook-subscription"></a>
 
 > Code samples
@@ -23877,6 +24019,8 @@ OauthToken
 </aside>
 
 ## post-webhook-subscription
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Webhook-API/operation/post-webhook-subscription
 
 <a id="opIdpost-webhook-subscription"></a>
 
@@ -24347,6 +24491,8 @@ OauthToken
 
 ## get-webhook-subscriptions
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Webhook-API/operation/get-webhook-subscriptions
+
 <a id="opIdget-webhook-subscriptions"></a>
 
 > Code samples
@@ -24571,6 +24717,8 @@ OauthToken
 Методы для работы с сервисом колл трекинг
 
 ## get-resume-phone
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Koll-treking/operation/get-resume-phone
 
 <a id="opIdget-resume-phone"></a>
 
@@ -24885,6 +25033,8 @@ Clickme - это рекламная платформа, с помощью кот
 Подробнее про [Clickme](https://hh.ru/article/clickme)
 
 ## get-clickme-statistics
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Statistika-reklamnyh-kampanij-v-Clickme/operation/get-clickme-statistics
 
 <a id="opIdget-clickme-statistics"></a>
 
@@ -25251,6 +25401,8 @@ OauthToken
   * с помощью отдельного метода [отметить определенные отклики как прочитанные](#tag/Otklikipriglasheniya-rabotodatelya/operation/post-negotiations-topics-read)
 
 ## get-mail-templates
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/get-mail-templates
 
 <a id="opIdget-mail-templates"></a>
 
@@ -25625,6 +25777,8 @@ OauthToken
 
 ## put-mail-templates-item
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/put-mail-templates-item
+
 <a id="opIdput-mail-templates-item"></a>
 
 > Code samples
@@ -25877,6 +26031,8 @@ OauthToken
 
 ## get-resume-negotiations-history
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/get-resume-negotiations-history
+
 <a id="opIdget-resume-negotiations-history"></a>
 
 > Code samples
@@ -26128,6 +26284,8 @@ OauthToken
 </aside>
 
 ## get-collection-negotiations-list
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/get-collection-negotiations-list
 
 <a id="opIdget-collection-negotiations-list"></a>
 
@@ -27042,6 +27200,8 @@ OauthToken
 
 ## post-negotiations-topics-read
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/post-negotiations-topics-read
+
 <a id="opIdpost-negotiations-topics-read"></a>
 
 > Code samples
@@ -27284,6 +27444,8 @@ OauthToken
 </aside>
 
 ## get-negotiations-statistics-manager
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/get-negotiations-statistics-manager
 
 <a id="opIdget-negotiations-statistics-manager"></a>
 
@@ -27530,6 +27692,8 @@ OauthToken
 </aside>
 
 ## get-negotiation-test-results
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/get-negotiation-test-results
 
 <a id="opIdget-negotiation-test-results"></a>
 
@@ -27792,6 +27956,8 @@ OauthToken
 </aside>
 
 ## change-negotiation-action
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/change-negotiation-action
 
 <a id="opIdchange-negotiation-action"></a>
 
@@ -28064,6 +28230,8 @@ OauthToken
 
 ## get-negotiations-statistics-employer
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/get-negotiations-statistics-employer
+
 <a id="opIdget-negotiations-statistics-employer"></a>
 
 > Code samples
@@ -28307,6 +28475,8 @@ OauthToken
 </aside>
 
 ## invite-applicant-to-vacancy
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/invite-applicant-to-vacancy
 
 <a id="opIdinvite-applicant-to-vacancy"></a>
 
@@ -28581,6 +28751,8 @@ OauthToken
 
 ## get-negotiation-message-templates
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/get-negotiation-message-templates
+
 <a id="opIdget-negotiation-message-templates"></a>
 
 > Code samples
@@ -28848,6 +29020,8 @@ OauthToken
 
 ## put-negotiations-collection-to-next-state
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/put-negotiations-collection-to-next-state
+
 <a id="opIdput-negotiations-collection-to-next-state"></a>
 
 > Code samples
@@ -29110,6 +29284,8 @@ OauthToken
 
 ## get-pref-negotiations-order
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/get-pref-negotiations-order
+
 <a id="opIdget-pref-negotiations-order"></a>
 
 > Code samples
@@ -29337,6 +29513,8 @@ OauthToken
 </aside>
 
 ## put-pref-negotiations-order
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Otklikipriglasheniya-rabotodatelya/operation/put-pref-negotiations-order
 
 <a id="opIdput-pref-negotiations-order"></a>
 
@@ -29610,6 +29788,8 @@ OauthToken
 `text=ответственный`
 
 ## search-for-resumes
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Poisk-rezyume/operation/search-for-resumes
 
 <a id="opIdsearch-for-resumes"></a>
 
@@ -30228,6 +30408,8 @@ OauthToken
 в hidden_fields в резюме
 
 ## get-resume
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Prosmotr-rezyume/operation/get-resume
 
 <a id="opIdget-resume"></a>
 
@@ -31136,6 +31318,8 @@ OauthToken
 
 ## search-calls-transcripts
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Zvonki-ot-rabotodatelya-soiskatelyu/operation/search-calls-transcripts
+
 <a id="opIdsearch-calls-transcripts"></a>
 
 > Code samples
@@ -31406,6 +31590,8 @@ OauthToken
 </aside>
 
 ## get-calls-link
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Zvonki-ot-rabotodatelya-soiskatelyu/operation/get-calls-link
 
 <a id="opIdget-calls-link"></a>
 
@@ -31713,6 +31899,8 @@ OauthToken
 
 ## search-calls-records
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Zvonki-ot-rabotodatelya-soiskatelyu/operation/search-calls-records
+
 <a id="opIdsearch-calls-records"></a>
 
 > Code samples
@@ -31976,6 +32164,8 @@ OauthToken
 </aside>
 
 ## get-calls-history
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Zvonki-ot-rabotodatelya-soiskatelyu/operation/get-calls-history
 
 <a id="opIdget-calls-history"></a>
 
@@ -32298,6 +32488,8 @@ OauthToken
 
 ## get-educational-institutions-dictionary
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Spravochniki/operation/get-educational-institutions-dictionary
+
 <a id="opIdget-educational-institutions-dictionary"></a>
 
 > Code samples
@@ -32546,6 +32738,8 @@ OauthToken
 
 ## get-skills
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Spravochniki/operation/get-skills
+
 <a id="opIdget-skills"></a>
 
 > Code samples
@@ -32792,6 +32986,8 @@ OauthToken
 
 ## get-faculties
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Spravochniki/operation/get-faculties
+
 <a id="opIdget-faculties"></a>
 
 > Code samples
@@ -33022,6 +33218,8 @@ OauthToken
 
 ## get-locales-for-resume
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Spravochniki/operation/get-locales-for-resume
+
 <a id="opIdget-locales-for-resume"></a>
 
 > Code samples
@@ -33241,6 +33439,8 @@ OauthToken
 <h1 id="headhunter-api--">Подсказки по компаниям</h1>
 
 ## get-registered-companies-suggests
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki-po-kompaniyam/operation/get-registered-companies-suggests
 
 <a id="opIdget-registered-companies-suggests"></a>
 
@@ -33500,6 +33700,8 @@ OauthToken
 
 ## get-vacancy-search-keywords
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki-po-klyuchevym-slovam/operation/get-vacancy-search-keywords
+
 <a id="opIdget-vacancy-search-keywords"></a>
 
 > Code samples
@@ -33748,6 +33950,8 @@ OauthToken
 </aside>
 
 ## get-resume-search-keywords-suggests
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Podskazki-po-klyuchevym-slovam/operation/get-resume-search-keywords-suggests
 
 <a id="opIdget-resume-search-keywords-suggests"></a>
 
@@ -33998,6 +34202,8 @@ OauthToken
 <h1 id="headhunter-api--">Работодатель</h1>
 
 ## search-employer
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Rabotodatel/operation/search-employer
 
 <a id="opIdsearch-employer"></a>
 
@@ -34259,6 +34465,8 @@ OauthToken
 </aside>
 
 ## get-employer-info
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Rabotodatel/operation/get-employer-info
 
 <a id="opIdget-employer-info"></a>
 
@@ -34553,6 +34761,8 @@ OauthToken
 
 ## update-applicant-comment
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Kommentarii-k-soiskatelyu/operation/update-applicant-comment
+
 <a id="opIdupdate-applicant-comment"></a>
 
 > Code samples
@@ -34807,6 +35017,8 @@ OauthToken
 
 ## delete-applicant-comment
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Kommentarii-k-soiskatelyu/operation/delete-applicant-comment
+
 <a id="opIddelete-applicant-comment"></a>
 
 > Code samples
@@ -35031,6 +35243,8 @@ OauthToken
 </aside>
 
 ## get-applicant-comments-list
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Kommentarii-k-soiskatelyu/operation/get-applicant-comments-list
 
 <a id="opIdget-applicant-comments-list"></a>
 
@@ -35295,6 +35509,8 @@ OauthToken
 </aside>
 
 ## add-applicant-comment
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Kommentarii-k-soiskatelyu/operation/add-applicant-comment
 
 <a id="opIdadd-applicant-comment"></a>
 
@@ -35566,6 +35782,8 @@ OauthToken
 <h1 id="headhunter-api--">Переписка (отклики/приглашения) для соискателя</h1>
 
 ## send-negotiation-message
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Perepiska-(otklikipriglasheniya)-dlya-soiskatelya/operation/send-negotiation-message
 
 <a id="opIdsend-negotiation-message"></a>
 
@@ -35841,6 +36059,8 @@ OauthToken
 </aside>
 
 ## get-negotiation-messages
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Perepiska-(otklikipriglasheniya)-dlya-soiskatelya/operation/get-negotiation-messages
 
 <a id="opIdget-negotiation-messages"></a>
 
@@ -36138,6 +36358,8 @@ OauthToken
 </aside>
 
 ## get-negotiations
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Perepiska-(otklikipriglasheniya)-dlya-soiskatelya/operation/get-negotiations
 
 <a id="opIdget-negotiations"></a>
 
@@ -36552,6 +36774,8 @@ OauthToken
 </aside>
 
 ## get-negotiation-item
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Perepiska-(otklikipriglasheniya)-dlya-soiskatelya/operation/get-negotiation-item
 
 <a id="opIdget-negotiation-item"></a>
 
@@ -37098,6 +37322,8 @@ OauthToken
 
 ## get-salary-evaluation
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Bank-dannyh-o-zarplatah/operation/get-salary-evaluation
+
 <a id="opIdget-salary-evaluation"></a>
 
 > Code samples
@@ -37405,6 +37631,8 @@ OauthToken
 
 ## get-payable-api-actions
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Uslugi-rabotodatelya/operation/get-payable-api-actions
+
 <a id="opIdget-payable-api-actions"></a>
 
 > Code samples
@@ -37660,6 +37888,8 @@ OauthToken
 </aside>
 
 ## get-payable-api-method-access
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Uslugi-rabotodatelya/operation/get-payable-api-method-access
 
 <a id="opIdget-payable-api-method-access"></a>
 
@@ -37923,6 +38153,8 @@ OauthToken
 </aside>
 
 ## get-vacancy-available-services-list
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Uslugi-rabotodatelya/operation/get-vacancy-available-services-list
 
 <a id="opIdget-vacancy-available-services-list"></a>
 
@@ -38220,6 +38452,8 @@ OauthToken
 <h1 id="headhunter-api--">Вакансии</h1>
 
 ## get-vacancy
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Vakansii/operation/get-vacancy
 
 <a id="opIdget-vacancy"></a>
 
@@ -38955,6 +39189,8 @@ OauthToken
 
 ## get-chat-messages
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/get-chat-messages
+
 <a id="opIdget-chat-messages"></a>
 
 > Code samples
@@ -39239,6 +39475,8 @@ OauthToken
 
 ## chat-message-post
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/chat-message-post
+
 <a id="opIdchat-message-post"></a>
 
 > Code samples
@@ -39496,6 +39734,8 @@ OauthToken
 
 ## get-or-create-chat-without-vacancy-common
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/get-or-create-chat-without-vacancy-common
+
 <a id="opIdget-or-create-chat-without-vacancy-common"></a>
 
 > Code samples
@@ -39744,6 +39984,8 @@ OauthToken
 
 ## leave-chat
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/leave-chat
+
 <a id="opIdleave-chat"></a>
 
 > Code samples
@@ -39983,6 +40225,8 @@ OauthToken
 </aside>
 
 ## get-common-chat-files-upload-links
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/get-common-chat-files-upload-links
 
 <a id="opIdget-common-chat-files-upload-links"></a>
 
@@ -40274,6 +40518,8 @@ OauthToken
 
 ## set-last-viewed-message
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/set-last-viewed-message
+
 <a id="opIdset-last-viewed-message"></a>
 
 > Code samples
@@ -40518,6 +40764,8 @@ OauthToken
 
 ## get-common-chat-files-conditions
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/get-common-chat-files-conditions
+
 <a id="opIdget-common-chat-files-conditions"></a>
 
 > Code samples
@@ -40753,6 +41001,8 @@ OauthToken
 </aside>
 
 ## chat-message-put
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/chat-message-put
 
 <a id="opIdchat-message-put"></a>
 
@@ -41002,6 +41252,8 @@ OauthToken
 </aside>
 
 ## chat-message-delete
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/chat-message-delete
 
 <a id="opIdchat-message-delete"></a>
 
@@ -41266,6 +41518,8 @@ OauthToken
 
 ## set-write-possibility-common
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/set-write-possibility-common
+
 <a id="opIdset-write-possibility-common"></a>
 
 > Code samples
@@ -41511,6 +41765,8 @@ OauthToken
 </aside>
 
 ## get-common-chat-list
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/get-common-chat-list
 
 <a id="opIdget-common-chat-list"></a>
 
@@ -41823,6 +42079,8 @@ OauthToken
 
 ## unread-chats-count
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/unread-chats-count
+
 <a id="opIdunread-chats-count"></a>
 
 > Code samples
@@ -42030,6 +42288,8 @@ OauthToken
 </aside>
 
 ## get-participant-list
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/get-participant-list
 
 <a id="opIdget-participant-list"></a>
 
@@ -42276,6 +42536,8 @@ OauthToken
 </aside>
 
 ## put-participant-list
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Chaty/operation/put-participant-list
 
 <a id="opIdput-participant-list"></a>
 
@@ -42525,6 +42787,8 @@ OauthToken
 
 ## get-salary-industries
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Spravochniki-Banka-dannyh-zarabotnyh-plat/operation/get-salary-industries
+
 <a id="opIdget-salary-industries"></a>
 
 > Code samples
@@ -42745,6 +43009,8 @@ OauthToken
 </aside>
 
 ## get-salary-professional-areas
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Spravochniki-Banka-dannyh-zarabotnyh-plat/operation/get-salary-professional-areas
 
 <a id="opIdget-salary-professional-areas"></a>
 
@@ -42968,6 +43234,8 @@ OauthToken
 
 ## get-salary-employee-levels
 
+Документация: https://api.hh.ru/openapi/redoc#tag/Spravochniki-Banka-dannyh-zarabotnyh-plat/operation/get-salary-employee-levels
+
 <a id="opIdget-salary-employee-levels"></a>
 
 > Code samples
@@ -43182,6 +43450,8 @@ OauthToken
 </aside>
 
 ## get-salary-salary-areas
+
+Документация: https://api.hh.ru/openapi/redoc#tag/Spravochniki-Banka-dannyh-zarabotnyh-plat/operation/get-salary-salary-areas
 
 <a id="opIdget-salary-salary-areas"></a>
 

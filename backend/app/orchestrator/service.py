@@ -15,6 +15,8 @@ logger = get_logger(__name__)
 
 HISTORY_LIMIT = 12
 MAX_REPLY_CHARS = 3900
+DOCUMENTATION_BASE_URL = "https://api.hh.ru/openapi/redoc"
+MAX_DOCUMENTATION_LINKS = 3
 
 
 @dataclass
@@ -28,6 +30,9 @@ class Reply:
 class UpdateResult:
     reply: Reply | None
     already_delivered: bool = False
+
+
+API_INTENTS = {"api_question", "clarification"}
 
 
 class UpdateService:
@@ -226,7 +231,14 @@ class UpdateService:
             )
             return UpdateResult(reply=Reply(text=text))
 
-        text, attachments = self._format_for_max(result.text)
+        documentation_links = self._documentation_links(
+            result.documentation_links,
+            include_fallback=_is_api_intent(result.intent),
+        )
+        text, attachments = self._format_for_max(
+            result.text,
+            documentation_links=documentation_links,
+        )
         await repo.add_llm_run(
             session,
             conversation_id=conversation.id,
@@ -465,13 +477,32 @@ class UpdateService:
         ]
 
     @staticmethod
-    def _truncate_reply(text: str) -> str:
-        if len(text) > MAX_REPLY_CHARS:
-            return text[: MAX_REPLY_CHARS - 1].rstrip() + "…"
+    def _documentation_links(links: list[str], *, include_fallback: bool) -> list[str]:
+        valid: list[str] = []
+        for url in links:
+            if url.startswith(f"{DOCUMENTATION_BASE_URL}#") and url not in valid:
+                valid.append(url)
+        if valid:
+            return valid[:MAX_DOCUMENTATION_LINKS]
+        return [DOCUMENTATION_BASE_URL] if include_fallback else []
+
+    @classmethod
+    def _truncate_reply(cls, text: str, *, reserved_chars: int = 0) -> str:
+        available = MAX_REPLY_CHARS - reserved_chars
+        if available < 1:
+            raise ValueError("documentation footer exceeds MAX reply limit")
+        if len(text) > available:
+            return text[: max(available - 1, 0)].rstrip() + "…"
         return text
 
     @classmethod
-    def _format_for_max(cls, text: str) -> tuple[str, list[dict[str, str]]]:
+    def _format_for_max(
+        cls,
+        text: str,
+        *,
+        documentation_links: list[str] | None = None,
+    ) -> tuple[str, list[dict[str, str]]]:
+        links = cls._documentation_links(documentation_links or [], include_fallback=False)
         attachments: list[dict[str, str]] = []
         normalized = _strip_markdown_lists(text)
 
@@ -495,7 +526,21 @@ class UpdateService:
 
         normalized = CODE_BLOCK_RE.sub(replace_code, normalized)
         normalized = re.sub(r"\n{3,}", "\n\n", normalized).strip()
-        return cls._truncate_reply(normalized), attachments
+        footer = "\n".join(f"Документация: {url}" for url in links)
+        if not footer:
+            return cls._truncate_reply(normalized), attachments
+
+        available = MAX_REPLY_CHARS - len(footer) - 2
+        if available < 1:
+            raise ValueError("documentation footer exceeds MAX reply limit")
+        body = normalized
+        if len(normalized) + len(footer) + 2 > MAX_REPLY_CHARS:
+            body = normalized[: max(available - 1, 0)].rstrip() + "…"
+        return f"{body}\n\n{footer}", attachments
+
+
+def _is_api_intent(intent: str) -> bool:
+    return intent in API_INTENTS
 
 
 CODE_BLOCK_RE = re.compile(r"```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```")
