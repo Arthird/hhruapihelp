@@ -45,36 +45,49 @@ MAX API  ◄── long polling ──  max-bot (TypeScript)
 
 ## Быстрый запуск
 
-1. Скопируйте пример окружения, заполните секреты и укажите свой MAX user ID в
+1. Клонируйте репозиторий на свой компьютер:
+
+   ```bash
+   git clone https://github.com/Arthird/hhruapihelp.git
+   ```
+
+2. Скопируйте пример окружения, заполните секреты и укажите свой MAX user ID в
    `MAX_ADMIN_USER_IDS`:
+
+3. Скопируйте пример окружения и заполните секреты:
 
    ```bash
    cp .env.example .env
    ```
 
-2. Соберите и запустите сервисы:
+4. Соберите и запустите сервисы:
 
    ```bash
    docker compose up --build -d
    ```
 
-3. Примените миграции (backend делает это автоматически при старте, но команда полезна для
+5. Примените миграции (backend делает это автоматически при старте, но команда полезна для
    ручной проверки):
 
    ```bash
    docker compose exec backend alembic -c /app/backend/alembic.ini upgrade head
    ```
 
-4. Проверьте модель и эмбеддинги (модель должна поддерживать tool calling):
+6. Проверьте модель и эмбеддинги (модель должна поддерживать tool calling):
 
    ```bash
    docker compose exec backend python -m backend.scripts.smoke_llm
    ```
 
-5. Индекс документации скачивается и строится автоматически при старте backend. Проверяйте
+7. Индекс документации скачивается и строится автоматически при старте backend. Проверяйте
    готовность через `/health`; после первичной индексации сервис станет healthy.
+8. Постройте индекс документации:
 
-6. Проверьте состояние:
+   ```bash
+   docker compose exec backend python -m backend.scripts.sync_knowledge
+   ```
+
+9. Проверьте состояние:
 
    ```bash
    curl -s http://127.0.0.1:8000/health
@@ -132,40 +145,40 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 инструмент `search_hh_docs`, и без этой возможности ответы будут неполными. Проверка
 выполняется командой `python -m backend.scripts.smoke_llm`.
 
-| Переменная                | Обязательна | Назначение                                                                                      | Пример                                                           |
-| ------------------------- | ----------: | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `MAX_BOT_API_KEY`         |          да | Токен бота MAX из бизнес-кабинета.                                                              | `1234567890:AA...`                                               |
-| `MAX_API_BASE_URL`        |          да | Базовый URL MAX Bot API. Разрешён только актуальный `platform-api2`.                            | `https://platform-api2.max.ru`                                   |
-| `MAX_ROOT_CA_PATH`        |          да | Путь к корневому CA Минцифры внутри контейнера `max-bot`.                                       | `/app/certs/russian_trusted_root_ca.pem`                         |
-| `MAX_ADMIN_USER_IDS`      |          да | Глобальные bootstrap-администраторы через запятую.                                              | `123456789,987654321`                                            |
-| `BACKEND_BASE_URL`        |          да | Адрес backend для `max-bot`; в compose переопределяется на `http://backend:8000`.               | `http://backend:8000`                                            |
-| `INTERNAL_API_TOKEN`      |          да | Длинный случайный токен для запросов `max-bot → backend`.                                       | `change-me-long-random-value`                                    |
-| `BACKEND_TIMEOUT_SECONDS` |         нет | Таймаут вызова backend, секунды.                                                                | `60`                                                             |
-| `POSTGRES_DB`             |          да | Имя базы данных.                                                                                | `hh_api_help`                                                    |
-| `POSTGRES_USER`           |          да | Пользователь PostgreSQL.                                                                        | `hh_api_help`                                                    |
-| `POSTGRES_PASSWORD`       |          да | Пароль PostgreSQL.                                                                              | `change-me`                                                      |
-| `POSTGRES_HOST`           |          да | Хост PostgreSQL; в compose переопределяется на `db`.                                            | `db`                                                             |
-| `POSTGRES_PORT`           |          да | Порт PostgreSQL.                                                                                | `5432`                                                           |
-| `DATABASE_URL`            |         да* | Async SQLAlchemy URL. В compose собирается из `POSTGRES_*`.                                     | `postgresql+asyncpg://hh_api_help:change-me@db:5432/hh_api_help` |
-| `YANDEX_CLOUD_API_KEY`    |          да | API-ключ Yandex Cloud с доступом к Assistant и embeddings.                                      | `AQVN...`                                                        |
-| `YANDEX_CLOUD_BASE_URL`   |          да | OpenAI-совместимый endpoint Yandex Assistant.                                                   | `https://ai.api.cloud.yandex.net/v1`                             |
-| `YANDEX_CLOUD_FOLDER`     |          да | Идентификатор каталога Yandex Cloud.                                                            | `b1g...`                                                         |
-| `MODEL_NAME`              |          да | URI модели в формате Yandex, поддерживающей tool calling.                                       | `gpt://b1g.../yandexgpt/latest`                                  |
-| `EMBEDDING_MODEL_NAME`    |          да | Модель эмбеддингов для документов. Для запросов автоматически используется `text-search-query`. | `text-search-doc`                                                |
-| `EMBEDDING_DIM`           |          да | Размерность эмбеддингов. Для `text-search-doc/query` — `256`.                                   | `256`                                                            |
-| `EMBEDDING_API_BASE`      |         нет | OpenAI-совместимый endpoint, если используется не Yandex-модель эмбеддингов.                    | `https://ai.api.cloud.yandex.net/v1`                             |
-| `HH_OPENAPI_URL`          |         нет | Официальный URL OpenAPI спецификации HH.                                                         | `https://api.hh.ru/openapi/specification/public`                  |
-| `KNOWLEDGE_INPUT_PATH`    |         нет | Runtime-копия скачанного OpenAPI YAML.                                                           | `/app/runtime/knowledge/openapi.yml`                             |
-| `KNOWLEDGE_SOURCE_PATH`   |         нет | Runtime-копия Markdown после Widdershins.                                                       | `/app/runtime/knowledge/openapi.md`                              |
-| `KNOWLEDGE_PATH`          |         нет | Рабочая Markdown-копия для чанкинга и индексации.                                                | `/app/runtime/knowledge/hh_api.md`                               |
-| `WIDDERSHINS_BIN`         |         нет | Исполняемый файл Widdershins в backend-контейнере.                                               | `/app/doc_preparing/node_modules/.bin/widdershins`                |
-| `KNOWLEDGE_REFRESH_TIMEOUT_SECONDS` | нет | Таймаут скачивания и конвертации, секунды.                                                | `120`                                                            |
-| `PROMPT_PATH`             |         нет | Начальный системный промпт.                                                                     | `prompts/initial.md`                                             |
-| `RAG_TOP_K`               |         нет | Сколько чанков передавать модели.                                                               | `5`                                                              |
-| `RAG_CHUNK_SIZE`          |         нет | Максимальный размер чанка в символах.                                                           | `1200`                                                           |
-| `RAG_CHUNK_OVERLAP`       |         нет | Перекрытие соседних чанков.                                                                     | `150`                                                            |
-| `PGVECTOR_ENABLED`        |         нет | Создавать ли таблицы pgvector автоматически.                                                    | `true`                                                           |
-| `LOG_LEVEL`               |         нет | Уровень структурированных логов.                                                                | `INFO`                                                           |
+| Переменная                          | Обязательна | Назначение                                                                                      | Пример                                                           |
+| ----------------------------------- | ----------: | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `MAX_BOT_API_KEY`                   |          да | Токен бота MAX из бизнес-кабинета.                                                              | `1234567890:AA...`                                               |
+| `MAX_API_BASE_URL`                  |          да | Базовый URL MAX Bot API. Разрешён только актуальный `platform-api2`.                            | `https://platform-api2.max.ru`                                   |
+| `MAX_ROOT_CA_PATH`                  |          да | Путь к корневому CA Минцифры внутри контейнера `max-bot`.                                       | `/app/certs/russian_trusted_root_ca.pem`                         |
+| `MAX_ADMIN_USER_IDS`                |          да | Глобальные bootstrap-администраторы через запятую.                                              | `123456789,987654321`                                            |
+| `BACKEND_BASE_URL`                  |          да | Адрес backend для `max-bot`; в compose переопределяется на `http://backend:8000`.               | `http://backend:8000`                                            |
+| `INTERNAL_API_TOKEN`                |          да | Длинный случайный токен для запросов `max-bot → backend`.                                       | `change-me-long-random-value`                                    |
+| `BACKEND_TIMEOUT_SECONDS`           |         нет | Таймаут вызова backend, секунды.                                                                | `60`                                                             |
+| `POSTGRES_DB`                       |          да | Имя базы данных.                                                                                | `hh_api_help`                                                    |
+| `POSTGRES_USER`                     |          да | Пользователь PostgreSQL.                                                                        | `hh_api_help`                                                    |
+| `POSTGRES_PASSWORD`                 |          да | Пароль PostgreSQL.                                                                              | `change-me`                                                      |
+| `POSTGRES_HOST`                     |          да | Хост PostgreSQL; в compose переопределяется на `db`.                                            | `db`                                                             |
+| `POSTGRES_PORT`                     |          да | Порт PostgreSQL.                                                                                | `5432`                                                           |
+| `DATABASE_URL`                      |         да* | Async SQLAlchemy URL. В compose собирается из `POSTGRES_*`.                                     | `postgresql+asyncpg://hh_api_help:change-me@db:5432/hh_api_help` |
+| `YANDEX_CLOUD_API_KEY`              |          да | API-ключ Yandex Cloud с доступом к Assistant и embeddings.                                      | `AQVN...`                                                        |
+| `YANDEX_CLOUD_BASE_URL`             |          да | OpenAI-совместимый endpoint Yandex Assistant.                                                   | `https://ai.api.cloud.yandex.net/v1`                             |
+| `YANDEX_CLOUD_FOLDER`               |          да | Идентификатор каталога Yandex Cloud.                                                            | `b1g...`                                                         |
+| `MODEL_NAME`                        |          да | URI модели в формате Yandex, поддерживающей tool calling.                                       | `gpt://b1g.../yandexgpt/latest`                                  |
+| `EMBEDDING_MODEL_NAME`              |          да | Модель эмбеддингов для документов. Для запросов автоматически используется `text-search-query`. | `text-search-doc`                                                |
+| `EMBEDDING_DIM`                     |          да | Размерность эмбеддингов. Для `text-search-doc/query` — `256`.                                   | `256`                                                            |
+| `EMBEDDING_API_BASE`                |         нет | OpenAI-совместимый endpoint, если используется не Yandex-модель эмбеддингов.                    | `https://ai.api.cloud.yandex.net/v1`                             |
+| `HH_OPENAPI_URL`                    |         нет | Официальный URL OpenAPI спецификации HH.                                                        | `https://api.hh.ru/openapi/specification/public`                 |
+| `KNOWLEDGE_INPUT_PATH`              |         нет | Runtime-копия скачанного OpenAPI YAML.                                                          | `/app/runtime/knowledge/openapi.yml`                             |
+| `KNOWLEDGE_SOURCE_PATH`             |         нет | Runtime-копия Markdown после Widdershins.                                                       | `/app/runtime/knowledge/openapi.md`                              |
+| `KNOWLEDGE_PATH`                    |         нет | Рабочая Markdown-копия для чанкинга и индексации.                                               | `/app/runtime/knowledge/hh_api.md`                               |
+| `WIDDERSHINS_BIN`                   |         нет | Исполняемый файл Widdershins в backend-контейнере.                                              | `/app/doc_preparing/node_modules/.bin/widdershins`               |
+| `KNOWLEDGE_REFRESH_TIMEOUT_SECONDS` |         нет | Таймаут скачивания и конвертации, секунды.                                                      | `120`                                                            |
+| `PROMPT_PATH`                       |         нет | Начальный системный промпт.                                                                     | `prompts/initial.md`                                             |
+| `RAG_TOP_K`                         |         нет | Сколько чанков передавать модели.                                                               | `5`                                                              |
+| `RAG_CHUNK_SIZE`                    |         нет | Максимальный размер чанка в символах.                                                           | `1200`                                                           |
+| `RAG_CHUNK_OVERLAP`                 |         нет | Перекрытие соседних чанков.                                                                     | `150`                                                            |
+| `PGVECTOR_ENABLED`                  |         нет | Создавать ли таблицы pgvector автоматически.                                                    | `true`                                                           |
+| `LOG_LEVEL`                         |         нет | Уровень структурированных логов.                                                                | `INFO`                                                           |
 
 \* `DATABASE_URL` можно не задавать, если заполнены `POSTGRES_*`; код соберёт URL сам.
 Если `DATABASE_URL` задан, он имеет приоритет.
