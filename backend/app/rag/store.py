@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
-from llama_index.core.schema import TextNode
+from llama_index.core.schema import BaseNode, TextNode
 from llama_index.core.vector_stores.types import (
     MetadataFilter,
     MetadataFilters,
@@ -44,6 +45,7 @@ def build_nodes(chunks: list[Chunk], *, version_id: int, source: str) -> list[Te
                 "section": chunk.section,
                 "operation": chunk.operation or "",
                 "endpoint": chunk.endpoint or "",
+                "documentation_url": chunk.documentation_url or "",
                 "line_start": chunk.line_start,
                 "line_end": chunk.line_end,
                 "knowledge_version_id": version_id,
@@ -51,6 +53,7 @@ def build_nodes(chunks: list[Chunk], *, version_id: int, source: str) -> list[Te
             excluded_embed_metadata_keys=[
                 "source",
                 "operation",
+                "documentation_url",
                 "line_start",
                 "line_end",
                 "knowledge_version_id",
@@ -83,7 +86,7 @@ async def retrieve(
         )
     )
     chunks: list[RetrievedChunk] = []
-    for node, score in zip(result.nodes, result.similarities or [], strict=False):
+    for node, score in zip(result.nodes or [], result.similarities or [], strict=False):
         metadata = dict(node.metadata or {})
         chunks.append(
             RetrievedChunk(
@@ -106,4 +109,4 @@ async def insert_nodes(
         raise ValueError("nodes and embeddings must have equal length")
     for node, vector in zip(nodes, embeddings, strict=True):
         node.embedding = vector
-    await store.async_add(nodes)
+    await store.async_add(cast("list[BaseNode]", nodes))

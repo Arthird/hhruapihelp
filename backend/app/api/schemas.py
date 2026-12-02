@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -64,6 +65,11 @@ class ReplyOut(BaseModel):
 class UpdateOut(BaseModel):
     reply: ReplyOut | None = None
     already_delivered: bool = False
+    reset: bool = False
+    status: Literal[
+        "queued", "processing", "replied", "delivered", "failed", "ignored", "unknown"
+    ] = "replied"
+    retry_after_seconds: float | None = None
 
 
 class DeliveredOut(BaseModel):
@@ -74,7 +80,74 @@ class ClearOut(BaseModel):
     closed: int
 
 
+class AdminOut(BaseModel):
+    max_user_id: int
+    is_bootstrap: bool
+    created_by_max_user_id: int | None = None
+
+
+class AdminListOut(BaseModel):
+    admins: list[AdminOut]
+
+
+class AdminAddIn(BaseModel):
+    actor_max_user_id: int = Field(gt=0)
+    max_user_id: int = Field(gt=0)
+
+
+KnowledgeRefreshStatus = Literal[
+    "queued",
+    "running",
+    "succeeded",
+    "failed",
+    "interrupted",
+]
+
+
+class KnowledgeRefreshOut(BaseModel):
+    started: bool
+    already_running: bool
+    job_id: int
+    status: KnowledgeRefreshStatus
+    stage: str
+
+
+class KnowledgeStatusOut(BaseModel):
+    job_id: int | None = None
+    trigger: str | None = None
+    status: KnowledgeRefreshStatus | None = None
+    stage: str | None = None
+    attempt: int | None = None
+    actor_max_user_id: int | None = None
+    yaml_sha256: str | None = None
+    markdown_sha256: str | None = None
+    previous_version_id: int | None = None
+    new_version_id: int | None = None
+    error_code: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
 class HealthOut(BaseModel):
     status: Literal["ok", "degraded"]
     database: bool
     knowledge_version_id: int | None = None
+    knowledge_refresh_status: str | None = None
+
+
+class ReadinessOut(BaseModel):
+    status: Literal["ok", "degraded"]
+    database: bool
+    active_knowledge_version_id: int | None = None
+    refresh_status: str | None = None
+
+
+class AdminStatusOut(BaseModel):
+    is_admin: bool
+
+
+class AdminCommandAckIn(BaseModel):
+    actor_max_user_id: int = Field(gt=0)
+    update_type: str
+    update_timestamp: int
+    update_key: str = Field(min_length=1, max_length=255)

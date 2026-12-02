@@ -28,6 +28,9 @@ export type BackendReply = {
 export type BackendResponse = {
   reply: BackendReply | null;
   already_delivered: boolean;
+  reset?: boolean;
+  status?: "queued" | "processing" | "replied" | "delivered" | "failed" | "ignored" | "unknown";
+  retry_after_seconds?: number | null;
 };
 
 export function isCallbackUpdate(update: NormalizedUpdate): boolean {
@@ -38,8 +41,11 @@ export function updateKey(update: any): string {
   const type = String(update.update_type ?? "unknown");
   const timestamp = Number(update.timestamp ?? update.message?.timestamp ?? 0);
   const id =
-    update.message?.body?.mid ??
     update.callback?.callback_id ??
+    update.message?.body?.mid ??
+    update.message?.body?.seq ??
+    update.chat?.chat_id ??
+    update.chat_id ??
     update.message_id ??
     update.user?.user_id ??
     update.user?.id ??

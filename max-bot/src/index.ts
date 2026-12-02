@@ -3,15 +3,21 @@ import { Bot } from "@maxhub/max-bot-api";
 
 import { BackendClient } from "./backend.js";
 import { loadConfig } from "./config.js";
-import { safeHandle } from "./handler.js";
+import { safeHandle, tryHandleAdminCommand } from "./handler.js";
 
 const config = loadConfig();
 const backend = new BackendClient(
   config.backendBaseUrl,
   config.internalApiToken,
-  config.backendTimeoutMs
+  config.backendTimeoutMs,
+  config.backendRetryAttempts,
+  1000,
+  config.backendStatusPollTimeoutMs
 );
-const bot = new Bot(config.maxToken);
+const shutdownSignal = new AbortController();
+const bot = new Bot(config.maxToken, {
+  clientOptions: { baseUrl: config.maxBaseUrl }
+});
 bot.catch((error, ctx) => {
   console.error("bot handler failed", {
     updateType: ctx.updateType,
@@ -32,7 +38,15 @@ const updates = [
 
 for (const updateType of updates) {
   bot.on(updateType, async (ctx) => {
-    await safeHandle(bot, ctx.update, backend);
+    try {
+      if (await tryHandleAdminCommand(bot, ctx.update, backend, shutdownSignal.signal)) return;
+      await safeHandle(bot, ctx.update, backend, shutdownSignal.signal);
+    } catch (error) {
+      console.error("update dispatch failed", {
+        updateType: ctx.updateType,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }
   });
 }
 
@@ -51,6 +65,7 @@ let stopping = false;
 async function shutdown(): Promise<void> {
   if (stopping) return;
   stopping = true;
+  shutdownSignal.abort();
   health.close();
   try {
     bot.stopPolling();

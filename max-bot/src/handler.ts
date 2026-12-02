@@ -33,7 +33,8 @@ export type PendingReply = {
 
 export async function requestReply(
   update: any,
-  backend: BackendClient
+  backend: BackendClient,
+  signal?: AbortSignal
 ): Promise<PendingReply | null> {
   const type = String(update.update_type ?? "");
   if (!SUPPORTED.has(type)) return null;
@@ -47,7 +48,7 @@ export async function requestReply(
     return null;
   }
   const key = updateKey(update);
-  const result = await backend.submit(normalized, key);
+  const result = await backend.submit(normalized, key, signal);
   if (!result.reply || result.already_delivered) return null;
   return { update: normalized, reply: result.reply, key };
 }
@@ -63,7 +64,7 @@ export async function executeReply(
   const callback = isCallbackUpdate(pending.update) ? pending.update.callback : null;
   if (callback) {
     await sendCallbackReply(bot, pending, extracted.text, files);
-    await backend.delivered(pending.key);
+    await markDelivered(backend, pending.key);
     return;
   }
   const chatId = pending.update.chat.id;
@@ -73,7 +74,39 @@ export async function executeReply(
     });
   }
   await sendFiles(bot, chatId, files);
-  await backend.delivered(pending.key);
+  await markDelivered(backend, pending.key);
+}
+
+async function markDelivered(backend: BackendClient, key: string): Promise<void> {
+  try {
+    await backend.delivered(key);
+  } catch (error) {
+    // The reply was sent successfully. A later redelivery replays the saved reply, while
+    // this error remains visible in logs and can be repaired by the delivered endpoint.
+    console.error("delivery acknowledgement failed", {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+}
+
+export async function tryHandleAdminCommand(
+  bot: Bot<Context>,
+  update: any,
+  backend: BackendClient,
+  signal?: AbortSignal
+): Promise<boolean> {
+  if (update.update_type !== "message_created") return false;
+  const text = String(update.message?.body?.text ?? "").trim();
+  const command = text.split(/\s+/, 1)[0]?.toLowerCase();
+  if (
+    !["/sync", "/sync_status", "/admin_list", "/admin_add", "/admin_remove"].includes(command ?? "")
+  ) {
+    return false;
+  }
+  // Admin commands deliberately use the normal idempotent update endpoint. The backend
+  // reserves the update before executing the command, so a redelivery cannot run it twice.
+  await safeHandle(bot, update, backend, signal);
+  return true;
 }
 
 async function sendCallbackReply(
@@ -122,15 +155,31 @@ async function sendFiles(
 export async function safeHandle(
   bot: Bot<Context>,
   update: any,
-  backend: BackendClient
+  backend: BackendClient,
+  signal?: AbortSignal
 ): Promise<void> {
   try {
-    const pending = await requestReply(update, backend);
+    const pending = await requestReply(update, backend, signal);
     if (pending) await executeReply(bot, pending, backend);
   } catch (error) {
     console.error("update handling failed", {
       type: update.update_type,
       error: error instanceof Error ? error.message : String(error)
     });
+    const chatId = Number(
+      update.chat?.chat_id ?? update.message?.recipient?.chat_id ?? update.chat_id
+    );
+    if (Number.isSafeInteger(chatId) && chatId > 0) {
+      try {
+        await bot.api.sendMessageToChat(chatId, "Сервис временно недоступен. Попробуйте позже.", {
+          format: "markdown"
+        });
+      } catch (sendError) {
+        console.error("error reply failed", {
+          type: update.update_type,
+          error: sendError instanceof Error ? sendError.message : String(sendError)
+        });
+      }
+    }
   }
 }

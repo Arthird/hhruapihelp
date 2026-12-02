@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.db.models import (
+    Admin,
     Conversation,
     Feedback,
+    KnowledgeRefreshJob,
     KnowledgeVersion,
     LLMRun,
     MaxChat,
@@ -20,6 +22,69 @@ from backend.app.db.models import (
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+async def bootstrap_admins(session: AsyncSession, max_user_ids: tuple[int, ...]) -> None:
+    if not max_user_ids:
+        return
+    statement = (
+        insert(Admin)
+        .values([{"max_user_id": user_id, "is_bootstrap": True} for user_id in max_user_ids])
+        .on_conflict_do_nothing(index_elements=[Admin.max_user_id])
+    )
+    await session.execute(statement)
+    await session.execute(
+        update(Admin)
+        .where(Admin.max_user_id.in_(max_user_ids), Admin.is_bootstrap.is_(False))
+        .values(is_bootstrap=True)
+    )
+    await session.flush()
+
+
+async def is_admin(session: AsyncSession, max_user_id: int) -> bool:
+    return (
+        await session.scalar(select(Admin.max_user_id).where(Admin.max_user_id == max_user_id))
+        is not None
+    )
+
+
+async def list_admins(session: AsyncSession) -> list[Admin]:
+    return list(
+        (await session.scalars(select(Admin).order_by(Admin.created_at, Admin.max_user_id))).all()
+    )
+
+
+async def add_admin(
+    session: AsyncSession,
+    *,
+    max_user_id: int,
+    created_by_max_user_id: int,
+) -> Admin:
+    admin = await session.scalar(select(Admin).where(Admin.max_user_id == max_user_id))
+    if admin is not None:
+        raise ValueError("Administrator already exists")
+    admin = Admin(
+        max_user_id=max_user_id,
+        is_bootstrap=False,
+        created_by_max_user_id=created_by_max_user_id,
+    )
+    session.add(admin)
+    await session.flush()
+    return admin
+
+
+async def remove_admin(session: AsyncSession, *, max_user_id: int) -> bool:
+    admin = await session.scalar(select(Admin).where(Admin.max_user_id == max_user_id))
+    if admin is None:
+        return False
+    if admin.is_bootstrap:
+        raise ValueError("Bootstrap administrator cannot be removed")
+    total = await session.scalar(select(func.count()).select_from(Admin))
+    if (total or 0) <= 1:
+        raise ValueError("Cannot remove the last administrator")
+    await session.execute(delete(Admin).where(Admin.max_user_id == max_user_id))
+    await session.flush()
+    return True
 
 
 async def upsert_user(
@@ -160,20 +225,43 @@ async def add_inbound_message(
     update_key: str,
     text: str,
 ) -> Message:
-    message = Message(
-        conversation_id=conversation.id,
-        chat_id=chat_db_id,
-        user_id=user_db_id,
-        direction="inbound",
-        max_message_id=max_message_id,
-        update_key=update_key,
-        text=text,
-        text_length=len(text),
-        status="received",
+    statement = (
+        insert(Message)
+        .values(
+            conversation_id=conversation.id,
+            chat_id=chat_db_id,
+            user_id=user_db_id,
+            direction="inbound",
+            max_message_id=max_message_id,
+            update_key=update_key,
+            text=text,
+            text_length=len(text),
+            status="received",
+        )
+        .on_conflict_do_nothing()
+        .returning(Message)
     )
-    session.add(message)
-    await session.flush()
-    return message
+    inserted = await session.scalar(statement)
+    if inserted is not None:
+        return inserted
+    existing = await session.scalar(
+        select(Message).where(
+            Message.direction == "inbound",
+            Message.update_key == update_key,
+        )
+    )
+    if existing is not None:
+        return existing
+    existing = await session.scalar(
+        select(Message).where(
+            Message.conversation_id == conversation.id,
+            Message.max_message_id == max_message_id,
+            Message.max_message_id.is_not(None),
+        )
+    )
+    if existing is not None:
+        return existing
+    raise RuntimeError("Inbound message conflict without an existing row")
 
 
 async def add_outbound_message(
@@ -206,7 +294,11 @@ async def reserve_update(
     update_key: str,
     update_type: str,
     update_timestamp: int,
+    lease_seconds: int,
+    max_attempts: int,
 ) -> ProcessedUpdate | None:
+    now = utcnow()
+    lease_expires_at = now + timedelta(seconds=lease_seconds)
     statement = (
         insert(ProcessedUpdate)
         .values(
@@ -214,12 +306,133 @@ async def reserve_update(
             update_type=update_type,
             update_timestamp=update_timestamp,
             status="processing",
+            processing_started_at=now,
+            processing_attempts=1,
+            lease_expires_at=lease_expires_at,
         )
         .on_conflict_do_nothing(index_elements=[ProcessedUpdate.update_key])
         .returning(ProcessedUpdate)
     )
     reserved = await session.scalar(statement)
-    return reserved
+    if reserved is not None:
+        return reserved
+
+    # If the previous owner died between phases, take over only after its lease expires.
+    # This preserves idempotency without making an interrupted update permanently stuck.
+    existing = await session.scalar(
+        select(ProcessedUpdate).where(ProcessedUpdate.update_key == update_key).with_for_update()
+    )
+    if (
+        existing is None
+        or existing.update_type != update_type
+        or existing.status not in {"processing", "queued"}
+        or (
+            existing.status == "processing"
+            and existing.lease_expires_at is not None
+            and existing.lease_expires_at > now
+        )
+        or existing.processing_attempts >= max_attempts
+    ):
+        return None
+    existing.status = "processing"
+    existing.processing_started_at = now
+    existing.processing_attempts += 1
+    existing.lease_expires_at = lease_expires_at
+    existing.error_code = None
+    existing.completed_at = None
+    await session.flush()
+    return existing
+
+
+async def claim_update_for_finalization(
+    session: AsyncSession,
+    update_row: ProcessedUpdate,
+    *,
+    lease_seconds: int,
+    expected_attempt: int,
+) -> bool:
+    """Extend the lease only if another worker has not taken ownership."""
+
+    now = utcnow()
+    statement = (
+        update(ProcessedUpdate)
+        .where(
+            ProcessedUpdate.id == update_row.id,
+            ProcessedUpdate.status == "processing",
+            ProcessedUpdate.processing_attempts == expected_attempt,
+        )
+        .values(
+            processing_started_at=now,
+            lease_expires_at=now + timedelta(seconds=lease_seconds),
+        )
+        .returning(ProcessedUpdate.id)
+    )
+    claimed = await session.scalar(statement)
+    return claimed is not None
+
+
+async def recover_stale_updates(session: AsyncSession, *, limit: int = 100) -> list[int]:
+    """Clear expired leases. A redelivery can then atomically reclaim the update."""
+
+    now = utcnow()
+    statement = (
+        select(ProcessedUpdate)
+        .where(
+            ProcessedUpdate.status == "processing",
+            ProcessedUpdate.lease_expires_at.is_not(None),
+            ProcessedUpdate.lease_expires_at <= now,
+        )
+        .order_by(ProcessedUpdate.id)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    recovered: list[int] = []
+    for row in (await session.scalars(statement)).all():
+        row.status = "queued"
+        row.error_code = "processing_lease_expired"
+        row.lease_expires_at = None
+        recovered.append(row.id)
+    await session.flush()
+    return recovered
+
+
+async def recover_legacy_processing_updates(
+    session: AsyncSession,
+    *,
+    limit: int = 100,
+) -> list[int]:
+    """Release pre-lease rows that have no expiry and otherwise never recover."""
+
+    statement = (
+        select(ProcessedUpdate)
+        .where(
+            ProcessedUpdate.status == "processing",
+            ProcessedUpdate.lease_expires_at.is_(None),
+        )
+        .order_by(ProcessedUpdate.id)
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    recovered: list[int] = []
+    for row in (await session.scalars(statement)).all():
+        row.status = "queued"
+        row.error_code = "migration_recovered"
+        recovered.append(row.id)
+    await session.flush()
+    return recovered
+
+
+async def expire_update_lease(
+    session: AsyncSession,
+    update_row: ProcessedUpdate,
+    *,
+    error_code: str,
+) -> None:
+    update_row.status = "queued"
+    update_row.error_code = error_code[:64]
+    update_row.lease_expires_at = None
+    update_row.processing_completed_at = utcnow()
+    await session.flush()
 
 
 async def complete_update(
@@ -233,6 +446,8 @@ async def complete_update(
     reply_format: str = "markdown",
     reply_attachments: list[dict[str, str]] | None = None,
     status: str = "replied",
+    queue_wait_ms: int | None = None,
+    generation_ms: int | None = None,
 ) -> None:
     update_row.conversation_id = conversation_id
     update_row.inbound_message_id = inbound_message_id
@@ -241,6 +456,11 @@ async def complete_update(
     update_row.reply_format = reply_format
     update_row.reply_attachments = reply_attachments or []
     update_row.status = status
+    update_row.lease_expires_at = None
+    update_row.processing_started_at = None
+    update_row.processing_completed_at = utcnow()
+    update_row.queue_wait_ms = queue_wait_ms
+    update_row.generation_ms = generation_ms
     update_row.completed_at = utcnow()
     await session.flush()
 
@@ -250,6 +470,9 @@ async def mark_update_failed(
 ) -> None:
     update_row.status = "failed"
     update_row.error_code = error_code
+    update_row.lease_expires_at = None
+    update_row.processing_started_at = None
+    update_row.processing_completed_at = utcnow()
     update_row.completed_at = utcnow()
     await session.flush()
 
@@ -302,27 +525,40 @@ async def add_llm_run(
     knowledge_version_id: int | None,
     retrieved_chunks: list[dict[str, object]],
     latency_ms: int | None,
+    pipeline_latency_ms: int | None = None,
+    queue_wait_ms: int | None = None,
     status: str,
     error_code: str | None = None,
     request_tokens: int | None = None,
     response_tokens: int | None = None,
 ) -> LLMRun:
-    run = LLMRun(
-        conversation_id=conversation_id,
-        update_key=update_key,
-        model_name=model_name,
-        prompt_version=prompt_version,
-        knowledge_version_id=knowledge_version_id,
-        retrieved_chunks=retrieved_chunks,
-        request_tokens=request_tokens,
-        response_tokens=response_tokens,
-        latency_ms=latency_ms,
-        status=status,
-        error_code=error_code,
+    statement = (
+        insert(LLMRun)
+        .values(
+            conversation_id=conversation_id,
+            update_key=update_key,
+            model_name=model_name,
+            prompt_version=prompt_version,
+            knowledge_version_id=knowledge_version_id,
+            retrieved_chunks=retrieved_chunks,
+            request_tokens=request_tokens,
+            response_tokens=response_tokens,
+            latency_ms=latency_ms,
+            pipeline_latency_ms=pipeline_latency_ms,
+            queue_wait_ms=queue_wait_ms,
+            status=status,
+            error_code=error_code,
+        )
+        .on_conflict_do_nothing(index_elements=[LLMRun.update_key])
+        .returning(LLMRun)
     )
-    session.add(run)
-    await session.flush()
-    return run
+    inserted = await session.scalar(statement)
+    if inserted is not None:
+        return inserted
+    existing = await session.scalar(select(LLMRun).where(LLMRun.update_key == update_key))
+    if existing is None:
+        raise RuntimeError("LLM run conflict without an existing row")
+    return existing
 
 
 async def add_feedback(
@@ -352,20 +588,86 @@ async def get_active_knowledge_version(
     return await session.scalar(select(KnowledgeVersion).where(KnowledgeVersion.status == "active"))
 
 
-async def find_reusable_knowledge_version(
-    session: AsyncSession, *, checksum: str, embedding_model: str
-) -> KnowledgeVersion | None:
+async def get_latest_knowledge_refresh_job(
+    session: AsyncSession,
+) -> KnowledgeRefreshJob | None:
     return await session.scalar(
-        select(KnowledgeVersion)
-        .where(
-            KnowledgeVersion.source_sha256 == checksum,
-            KnowledgeVersion.embedding_model == embedding_model,
-            KnowledgeVersion.status.in_(["active", "building"]),
-        )
-        .order_by(KnowledgeVersion.id.desc())
+        select(KnowledgeRefreshJob).order_by(KnowledgeRefreshJob.id.desc()).limit(1)
     )
 
 
-async def delete_knowledge_version(session: AsyncSession, version: KnowledgeVersion) -> None:
-    await session.execute(delete(KnowledgeVersion).where(KnowledgeVersion.id == version.id))
+async def get_running_knowledge_refresh_job(
+    session: AsyncSession,
+) -> KnowledgeRefreshJob | None:
+    return await session.scalar(
+        select(KnowledgeRefreshJob)
+        .where(KnowledgeRefreshJob.status.in_(["queued", "running"]))
+        .order_by(KnowledgeRefreshJob.id.desc())
+    )
+
+
+async def get_knowledge_refresh_job(
+    session: AsyncSession,
+    job_id: int,
+) -> KnowledgeRefreshJob | None:
+    return await session.get(KnowledgeRefreshJob, job_id)
+
+
+async def create_knowledge_refresh_job(
+    session: AsyncSession,
+    *,
+    trigger: str,
+    actor_max_user_id: int | None = None,
+) -> tuple[KnowledgeRefreshJob, bool]:
+    """Return a running job or create a new one under the database transaction lock."""
+
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+        {"lock_key": "knowledge-refresh-job-start"},
+    )
+    running = await get_running_knowledge_refresh_job(session)
+    if running is not None:
+        return running, False
+    job = KnowledgeRefreshJob(
+        trigger=trigger,
+        status="queued",
+        stage="queued",
+        actor_max_user_id=actor_max_user_id,
+    )
+    session.add(job)
     await session.flush()
+    return job, True
+
+
+async def mark_stale_knowledge_refresh_jobs_interrupted(session: AsyncSession) -> list[int]:
+    stale = list(
+        (
+            await session.scalars(
+                select(KnowledgeRefreshJob).where(
+                    KnowledgeRefreshJob.status.in_(["queued", "running"])
+                )
+            )
+        ).all()
+    )
+    now = utcnow()
+    for job in stale:
+        job.status = "interrupted"
+        job.stage = "interrupted"
+        job.error_code = "process_stopped"
+        job.finished_at = now
+    await session.flush()
+    return [job.id for job in stale]
+
+
+async def get_latest_interrupted_knowledge_refresh_job(
+    session: AsyncSession,
+) -> KnowledgeRefreshJob | None:
+    return await session.scalar(
+        select(KnowledgeRefreshJob)
+        .where(
+            KnowledgeRefreshJob.status == "interrupted",
+            KnowledgeRefreshJob.error_code == "process_stopped",
+        )
+        .order_by(KnowledgeRefreshJob.id.desc())
+        .limit(1)
+    )

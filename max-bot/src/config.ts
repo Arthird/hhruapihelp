@@ -11,7 +11,10 @@ const EnvSchema = z.object({
   MAX_ROOT_CA_PATH: z.string().min(1),
   BACKEND_BASE_URL: z.string().url(),
   INTERNAL_API_TOKEN: z.string().min(16),
-  BACKEND_TIMEOUT_SECONDS: z.coerce.number().positive().default(60),
+  BACKEND_HTTP_TIMEOUT_SECONDS: z.coerce.number().positive().default(310),
+  BACKEND_RETRY_ATTEMPTS: z.coerce.number().int().positive().max(10).default(3),
+  BACKEND_STATUS_POLL_TIMEOUT_SECONDS: z.coerce.number().positive().default(310),
+  BACKEND_TIMEOUT_SECONDS: z.coerce.number().positive().optional(),
   LOG_LEVEL: z.string().default("INFO")
 });
 
@@ -22,6 +25,8 @@ export type Config = {
   backendBaseUrl: string;
   internalApiToken: string;
   backendTimeoutMs: number;
+  backendRetryAttempts: number;
+  backendStatusPollTimeoutMs: number;
   logLevel: string;
 };
 
@@ -42,7 +47,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxRootCaPath: data.MAX_ROOT_CA_PATH,
     backendBaseUrl: data.BACKEND_BASE_URL.replace(/\/$/, ""),
     internalApiToken: data.INTERNAL_API_TOKEN,
-    backendTimeoutMs: data.BACKEND_TIMEOUT_SECONDS * 1000,
+    backendTimeoutMs: (data.BACKEND_TIMEOUT_SECONDS ?? data.BACKEND_HTTP_TIMEOUT_SECONDS) * 1000,
+    backendRetryAttempts: data.BACKEND_RETRY_ATTEMPTS,
+    backendStatusPollTimeoutMs: data.BACKEND_STATUS_POLL_TIMEOUT_SECONDS * 1000,
     logLevel: data.LOG_LEVEL
   };
 }

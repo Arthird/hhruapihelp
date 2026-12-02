@@ -91,21 +91,30 @@ Backend при повторном запросе с тем же ключом в�
 
 ### 2.4. Обновление базы знаний
 
-1. `doc_preparing/output/openapi.md` пересобирается скриптом подготовки.
-2. `sync_knowledge.py` считает SHA-256 и сравнивает с активной `knowledge_versions`.
-3. При изменении файл копируется в `backend/data/hh_api.md`.
-4. Документ разбивается на чанки по разделам и эндпоинтам; `section` и `endpoint`
-   включаются в embedding-текст, чтобы различать похожие методы.
-5. LlamaIndex строит векторы в новой версии индекса.
-6. Выполняется smoke-retrieval на наборе контрольных вопросов.
-7. Новая версия становится активной, старая помечается `superseded`.
+1. Backend при каждом старте скачивает YAML с официального `HH_OPENAPI_URL` и сохраняет его
+   в runtime volume.
+2. Widdershins преобразует YAML в Markdown, после чего `add_links.mjs` добавляет Redoc-ссылки;
+   checksum YAML и итогового Markdown фиксируются отдельно.
+3. Если Markdown и модель эмбеддингов совпадают с активной версией, переиндексация не
+   выполняется.
+4. При изменении документ разбивается на чанки по разделам и эндпоинтам; `section` и
+   `endpoint` включаются в embedding-текст.
+5. LlamaIndex строит векторы в отдельной таблице, затем выполняется smoke-retrieval.
+6. Новая версия активируется только после успешной проверки; при ошибке старая версия
+   остаётся активной.
 
-`--force` создаёт новую версию даже при неизменном SHA-256. Поэтому уникальность
-`knowledge_versions` ограничена только одним активным индексом, а не парой
-`source_sha256 + embedding_model`.
+Фоновое обновление координируется записью `knowledge_refresh_jobs` и короткими
+транзакциями. Скачивание, Widdershins, расчёт embeddings, запись pgvector и smoke retrieval
+выполняются без открытой DB-транзакции. Новая версия сначала фиксируется как `building`;
+старая остаётся `active` до атомарной активации. При ошибке выполняется до трёх попыток;
+после исчерпания попыток `/sync_status` показывает безопасный код ошибки. Прерванная
+процессом задача помечается `interrupted` при старте и запускается заново тем же job record.
 
-Индексация не должна происходить при старте API: это отдельная команда, чтобы не замедлять
-запуск и не блокировать обработку сообщений.
+Административная команда `/sync` проходит через общий идемпотентный
+`POST /internal/v1/updates`; backend резервирует событие до выполнения команды.
+`/sync_status` читает состояние последней задачи из PostgreSQL. Backend проверяет роль по
+`admins`, поэтому административный текст не передаётся в LLM. Автоматических рассылок в
+MAX нет.
 
 ## 3. Модель данных
 
@@ -125,6 +134,18 @@ Backend при повторном запросе с тем же ключом в�
 | `last_seen_at` | timestamptz | not null | Последняя активность |
 
 Индекс: `unique(max_user_id)`.
+
+### 3.1.1. `admins`
+
+| Поле | Тип | Ограничения | Назначение |
+|---|---|---|---|
+| `max_user_id` | bigint PK | not null | Глобальный MAX user ID администратора |
+| `is_bootstrap` | boolean | not null | Назначен из `MAX_ADMIN_USER_IDS`, нельзя удалить командой |
+| `created_by_max_user_id` | bigint | nullable | Кто добавил администратора |
+| `created_at` | timestamptz | not null | Время назначения |
+
+Первый администратор задаётся через `.env`. Backend при каждом старте восстанавливает
+bootstrap-записи и не позволяет обычной командой удалить их или последнего администратора.
 
 ### 3.2. `max_chats`
 
@@ -200,16 +221,25 @@ Backend при повторном запросе с тем же ключом в�
 | `conversation_id` | bigint FK | nullable | Диалог |
 | `inbound_message_id` | bigint FK → `messages.id` | nullable | Входящее сообщение |
 | `outbound_message_id` | bigint FK → `messages.id` | nullable | Ответ |
-| `status` | varchar(16) | not null | `processing`, `replied`, `delivered`, `failed`, `ignored` |
+| `status` | varchar(16) | not null | `queued`, `processing`, `replied`, `delivered`, `failed`, `ignored` |
 | `reply_text` | text | nullable | Кэш ответа для повторного запроса |
 | `reply_format` | varchar(16) | nullable | Формат кэшированного ответа |
 | `reply_attachments` | jsonb | not null default `[]` | Файлы-вложения, которые нужно повторить при replay |
 | `error_code` | varchar(64) | nullable | Ошибка обработки |
+| `processing_started_at` | timestamptz | nullable | Начало текущей попытки обработки |
+| `processing_completed_at` | timestamptz | nullable | Завершение текущей попытки обработки |
+| `processing_attempts` | integer | not null default `0` | Номер попытки, защищает от поздней финализации |
+| `lease_expires_at` | timestamptz | nullable | Срок аренды активной обработки |
+| `queue_wait_ms` | integer | nullable | Ожидание сериализации conversation |
+| `generation_ms` | integer | nullable | Время RAG/LLM-генерации |
 | `created_at` | timestamptz | not null | Получение |
 | `completed_at` | timestamptz | nullable | Завершение |
 
 `update_key` — основной механизм защиты от дублей. Вставка выполняется с обработкой
-конфликта: если ключ уже есть, backend возвращает сохранённый результат.
+конфликта: если ключ уже есть, backend возвращает сохранённый результат либо актуальный
+статус `processing`. Поля `processing_started_at`, `processing_attempts` и
+`lease_expires_at` позволяют восстановить update после аварийного завершения. Номер
+попытки защищает финальную запись от позднего результата прежнего владельца.
 
 ### 3.6. `llm_runs`
 
@@ -225,6 +255,8 @@ Backend при повторном запросе с тем же ключом в�
 | `request_tokens` | integer | nullable | Токены запроса |
 | `response_tokens` | integer | nullable | Токены ответа |
 | `latency_ms` | integer | nullable | Задержка |
+| `pipeline_latency_ms` | integer | nullable | Полное время RAG/LLM pipeline |
+| `queue_wait_ms` | integer | nullable | Ожидание порядка сообщений в conversation |
 | `status` | varchar(16) | not null | `success`, `error` |
 | `error_code` | varchar(64) | nullable | Код ошибки |
 | `created_at` | timestamptz | not null | Время |
@@ -249,7 +281,8 @@ Backend при повторном запросе с тем же ключом в�
 |---|---|---|---|
 | `id` | bigint PK | identity | Внутренний id |
 | `source_path` | varchar(512) | not null | Исходный файл |
-| `source_sha256` | varchar(64) | not null | Checksum |
+| `source_sha256` | varchar(64) | not null | Checksum сгенерированного Markdown |
+| `source_yaml_sha256` | varchar(64) | nullable | Checksum исходного YAML |
 | `embedding_model` | varchar(255) | not null | Модель эмбеддингов |
 | `embedding_dim` | integer | not null | Размерность |
 | `chunk_count` | integer | not null | Количество чанков |
@@ -259,8 +292,28 @@ Backend при повторном запросе с тем же ключом в�
 | `activated_at` | timestamptz | nullable | Активация |
 
 Ограничение: только одна запись со `status = 'active'` (partial unique index). Пара
-`source_sha256 + embedding_model` индексируется, но не уникальна: принудительная
-переиндексация того же файла создаёт новую версию.
+`source_sha256 + embedding_model` индексируется, но не уникальна.
+
+### 3.9. `knowledge_refresh_jobs`
+
+| Поле | Тип | Ограничения | Назначение |
+|---|---|---|---|
+| `id` | bigint PK | identity | Внутренний id |
+| `trigger` | varchar(16) | not null | `startup`, `command`, `retry` |
+| `status` | varchar(16) | not null | `queued`, `running`, `succeeded`, `failed`, `interrupted` |
+| `stage` | varchar(32) | not null | `downloading`, `converting`, `indexing`, `activated` |
+| `attempt` | integer | not null | Номер попытки |
+| `actor_max_user_id` | bigint | nullable | Администратор, запустивший команду |
+| `yaml_sha256` | varchar(64) | nullable | Checksum YAML |
+| `markdown_sha256` | varchar(64) | nullable | Checksum Markdown |
+| `previous_version_id` | bigint FK | nullable | Версия до обновления |
+| `new_version_id` | bigint FK | nullable | Построенная версия |
+| `error_code` | varchar(64) | nullable | Безопасный код ошибки |
+| `started_at` | timestamptz | not null | Время запуска |
+| `finished_at` | timestamptz | nullable | Время завершения |
+
+В таблице сохраняется последняя и текущая задачи. После рестарта незавершённые записи
+помечаются `interrupted`, а состояние остаётся доступным через `/sync_status`.
 
 ## 4. RAG-контракт
 
@@ -298,6 +351,7 @@ Backend при повторном запросе с тем же ключом в�
   "source": "hh_api.md",
   "section": "Вакансии",
   "endpoint": "GET /vacancies",
+  "documentation_url": "https://api.hh.ru/openapi/redoc#tag/Poisk-vakansij/operation/get-vacancies",
   "line_start": 1200,
   "line_end": 1280,
   "score": 0.87
@@ -305,8 +359,10 @@ Backend при повторном запросе с тем же ключом в�
 ```
 
 Metadata обязательна для диагностики: разработчик должен понимать, откуда взялся ответ.
-Показывать раздел пользователю не обязательно, а backend не дописывает источник в текст
-автоматически.
+Backend добавляет в конец ответа на API-вопрос до трёх ссылок на найденные операции
+`https://api.hh.ru/openapi/redoc`. Если конкретный метод определить нельзя, используется
+корневая страница документации. `documentation_url` извлекается из подготовленного
+Markdown и сохраняется в metadata каждого чанка.
 
 Промпт:
 
@@ -367,11 +423,48 @@ Metadata обязательна для диагностики: разработ�
 Закрывает активный диалог по `chat_id` и `user_id`, возвращает число закрытых диалогов:
 `{"closed": 1}`.
 
+### Администраторы и обновление знаний
+
+Все методы защищены `INTERNAL_API_TOKEN`. Проверка роли выполняется по глобальному MAX user
+ID:
+
+```text
+GET    /internal/v1/admins/status?max_user_id=<id>
+GET    /internal/v1/admins?actor_max_user_id=<id>
+POST   /internal/v1/admins
+DELETE /internal/v1/admins/<id>?actor_max_user_id=<id>
+POST   /internal/v1/admins/commands/ack
+POST   /internal/v1/knowledge/refresh?actor_max_user_id=<id>
+GET    /internal/v1/knowledge/status?actor_max_user_id=<id>
+```
+
+`max-bot` передаёт административные команды через общий `/internal/v1/updates`. Backend
+атомарно резервирует update в `processed_updates` до выполнения `/sync`, `/admin_add` или
+`/admin_remove`, поэтому повторная доставка возвращает сохранённый ответ без повторного
+действия. Отказ неадминистратору завершает update как обычный ответ. `/knowledge/refresh`
+оставлен для совместимости и запускает ту же фоновую задачу; прогресс читается через
+`/knowledge/status`.
+
+`GET /internal/v1/updates/{update_key}/status` возвращает `reply`, если он уже сохранён, либо
+`status=processing`/`queued`. Транспорт использует его после клиентского timeout или повторной
+доставки, поэтому поздний серверный ответ не приводит к повторной генерации. Отдельный
+`AbortController` создаётся на каждую HTTP-попытку; timeout и SIGTERM прекращают ожидание.
+
+В `llm_runs.latency_ms` сохраняется длительность ответа модели, в
+`pipeline_latency_ms` — весь RAG/LLM pipeline, а в `queue_wait_ms` — ожидание порядка
+сообщений внутри conversation. Latency сохранения доступна по логам
+`update_pipeline_completed`.
+
 ### `GET /health`
 
-Проверяет доступность процесса, БД и активной версии индекса. Не проверяет Yandex API при
-каждом вызове, чтобы не платить за лишние запросы; добавляется отдельный `/ready` для
-проверки конфигурации модели.
+Проверяет доступность процесса и БД. Возвращает 503 только при недоступной БД; ошибка
+последнего фонового обновления отражается в `status=degraded` и
+`knowledge_refresh_status`, но не вызывает перезапуск контейнера.
+
+### `GET /ready`
+
+Проверяет БД и наличие активной версии знаний. Возвращает 503, пока первичная индексация
+не завершена; используется Docker healthcheck и запуском `max-bot`. Не вызывает Yandex API.
 
 ## 6. Ограничения MAX, влияющие на дизайн
 
