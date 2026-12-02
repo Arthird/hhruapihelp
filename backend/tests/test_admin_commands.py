@@ -87,6 +87,68 @@ async def test_non_admin_cannot_run_sync(
 
 
 @pytest.mark.asyncio
+async def test_admin_status_command_uses_max_user_id(
+    db_session: AsyncSession,
+    settings: Settings,
+) -> None:
+    await repo.bootstrap_admins(db_session, settings.bootstrap_admin_max_user_ids)
+    service = UpdateService(settings=settings, agent_factory=object())
+
+    result = await service.process(
+        db_session,
+        update_key="message_created:14:mid-admin-status",
+        payload=payload("/am_i_admin", message_id="mid-admin-status"),
+    )
+
+    assert result.reply is not None
+    assert result.reply.text == "True, id: 20"
+
+
+@pytest.mark.asyncio
+async def test_update_knowledge_is_available_only_to_admin(
+    db_session: AsyncSession,
+    settings: Settings,
+) -> None:
+    await repo.bootstrap_admins(db_session, settings.bootstrap_admin_max_user_ids)
+    service = UpdateService(settings=settings, agent_factory=object())
+
+    admin_result = await service.process(
+        db_session,
+        update_key="message_created:15:mid-update-admin",
+        payload=payload("/update_knowledge", message_id="mid-update-admin"),
+    )
+    user_result = await service.process(
+        db_session,
+        update_key="message_created:16:mid-update-user",
+        payload=payload("/update_knowledge", user_id=99, message_id="mid-update-user"),
+    )
+
+    assert admin_result.reply is not None
+    assert admin_result.reply.text == "Этой ф-ии пока нет :/"
+    assert user_result.reply is not None
+    assert user_result.reply.text == "Неизвестная команда. Доступны /start, /help и /clear."
+
+
+@pytest.mark.asyncio
+async def test_admin_id_is_promoted_on_first_contact(
+    db_session: AsyncSession,
+    settings: Settings,
+) -> None:
+    admin_settings = settings.model_copy(update={"admin_id": 99})
+    service = UpdateService(settings=admin_settings, agent_factory=object())
+
+    result = await service.process(
+        db_session,
+        update_key="message_created:17:mid-configured-admin",
+        payload=payload("/am_i_admin", user_id=99, message_id="mid-configured-admin"),
+    )
+
+    assert result.reply is not None
+    assert result.reply.text == "True, id: 99"
+    assert await repo.is_admin(db_session, 99)
+
+
+@pytest.mark.asyncio
 async def test_admin_can_add_remove_and_start_sync(
     db_session: AsyncSession,
     settings: Settings,

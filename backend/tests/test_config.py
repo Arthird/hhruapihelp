@@ -49,6 +49,24 @@ def test_bootstrap_admin_ids_are_parsed() -> None:
     assert settings.bootstrap_admin_max_user_ids == (20, 30)
 
 
+def test_admin_id_parses_and_blank_is_none() -> None:
+    settings = Settings.model_validate(
+        {
+            "INTERNAL_API_TOKEN": "x" * 20,
+            "ADMIN_ID": "123",
+        }
+    )
+    blank = Settings.model_validate(
+        {
+            "INTERNAL_API_TOKEN": "x" * 20,
+            "ADMIN_ID": "",
+        }
+    )
+
+    assert settings.admin_id == 123
+    assert blank.admin_id is None
+
+
 def test_openapi_url_requires_https() -> None:
     with pytest.raises(ValueError, match="HTTPS"):
         Settings.model_validate(

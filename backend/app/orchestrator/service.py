@@ -121,6 +121,10 @@ class UpdateService:
             is_bot=bool(user_payload.get("is_bot", False)),
             locale=payload.get("user_locale"),
         )
+        if self._settings.admin_id == user.max_user_id and not user.is_admin:
+            await repo.promote_admin(session, max_user_id=user.max_user_id)
+            user.is_admin = True
+            await session.flush()
         chat = await repo.upsert_chat(
             session,
             max_chat_id=int(chat_payload["id"]),
@@ -244,6 +248,7 @@ class UpdateService:
                 reserved,
                 conversation,
                 chat,
+                user,
                 question,
                 inbound_message_id=inbound.id,
             )
@@ -556,6 +561,7 @@ class UpdateService:
         reserved: repo.ProcessedUpdate,
         conversation: repo.Conversation,
         chat: repo.MaxChat,
+        user: repo.MaxUser,
         question: str,
         inbound_message_id: int | None = None,
     ) -> UpdateResult:
@@ -600,6 +606,10 @@ class UpdateService:
                 text="Контекст очищен. Задайте новый вопрос.",
                 reset=True,
             )
+        elif command == "/am_i_admin":
+            text = f"{is_admin}, id: {user.max_user_id}"
+        elif command == "/update_knowledge" and is_admin:
+            text = "Этой ф-ии пока нет :/"
         else:
             text = "Неизвестная команда. Доступны /start, /help и /clear."
         return await self._complete_command(

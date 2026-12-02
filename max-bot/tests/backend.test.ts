@@ -41,7 +41,7 @@ test("BackendClient exposes admin knowledge operations", async () => {
       response.end(JSON.stringify({ is_admin: true }));
       return;
     }
-    if (request.url === "/internal/v1/admins?actor_max_user_id=123") {
+    if (request.url?.startsWith("/internal/v1/admins?actor_max_user_id=123")) {
       response.end(
         JSON.stringify({ admins: [{ max_user_id: 123, is_bootstrap: true, created_by_max_user_id: null }] })
       );

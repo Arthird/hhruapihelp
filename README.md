@@ -24,7 +24,7 @@
   вопросы о переписке отвечаются без RAG;
 - long polling MAX без webhook и белого IP;
 - отправка длинных ответов частями до 4000 символов и многострочного кода отдельным файлом;
-- команды `/start`, `/help`, `/clear`;
+- команды `/start`, `/help`, `/clear`, `/am_i_admin`, `/update_knowledge` (для администратора).
 - административные команды `/sync`, `/sync_status`, `/admin_add`, `/admin_remove` и
   `/admin_list`;
 - автоматическая загрузка актуального OpenAPI HH и фоновое обновление pgvector-индекса.
@@ -99,6 +99,11 @@ MAX API  ◄── long polling ──  max-bot (TypeScript)
 `max-bot` при старте сам подключается к MAX через long polling. Сообщения из MAX начнут
 обрабатываться после того, как backend станет healthy и будет построен индекс знаний.
 
+Перед переключением между ветками сверяйте ревизию PostgreSQL с Alembic-файлами: живая
+база может уже содержать миграции, которых нет в текущем checkout. Пошаговая инструкция
+для первого запуска и восстановление после ошибки `Can't locate revision identified by`
+находятся в [docs/database-migrations.md](docs/database-migrations.md).
+
 ## Демонстрационный сценарий
 
 1. Отправьте боту в MAX вопрос: `Как получить список вакансий?`.
@@ -152,6 +157,7 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 | `MAX_API_BASE_URL`                  |          да | Базовый URL MAX Bot API. Разрешён только актуальный `platform-api2`.                            | `https://platform-api2.max.ru`                                   |
 | `MAX_ROOT_CA_PATH`                  |          да | Путь к корневому CA Минцифры внутри контейнера `max-bot`.                                       | `/app/certs/russian_trusted_root_ca.pem`                         |
 | `MAX_ADMIN_USER_IDS`                |          да | Глобальные bootstrap-администраторы через запятую.                                              | `123456789,987654321`                                            |
+| `ADMIN_ID`                          |         нет | MAX user id администратора; при старте backend включает для него `is_admin`.                    | `123456789`                                                      |
 | `BACKEND_BASE_URL`                  |          да | Адрес backend для `max-bot`; в compose переопределяется на `http://backend:8000`.               | `http://backend:8000`                                            |
 | `INTERNAL_API_TOKEN`                |          да | Длинный случайный токен для запросов `max-bot → backend`.                                       | `change-me-long-random-value`                                    |
 | `BACKEND_HTTP_TIMEOUT_SECONDS`      |         нет | Таймаут одной HTTP-попытки `max-bot → backend`, секунды.                                         | `310`                                                            |

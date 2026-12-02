@@ -32,6 +32,7 @@ class Settings(BaseSettings):
 
     backend_base_url: str = "http://127.0.0.1:8000"
     internal_api_token: SecretStr = Field(min_length=16)
+    admin_id: int | None = Field(default=None, gt=0)
     backend_http_timeout_seconds: float = Field(default=310.0, gt=0)
     backend_timeout_seconds: float | None = Field(default=None, gt=0)
     backend_retry_attempts: int = Field(default=3, ge=1, le=10)
@@ -96,6 +97,13 @@ class Settings(BaseSettings):
         if value is None:
             return ""
         return str(value)
+
+    @field_validator("admin_id", mode="before")
+    @classmethod
+    def empty_admin_id_is_none(cls, value: object) -> object:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        return value
 
     @property
     def sqlalchemy_url(self) -> str:

@@ -128,6 +128,7 @@ MAX нет.
 | `last_name` | varchar(255) | nullable | Фамилия |
 | `username` | varchar(255) | nullable | Username MAX |
 | `is_bot` | boolean | not null default false | Признак бота |
+| `is_admin` | boolean | not null default false | Признак администратора |
 | `locale` | varchar(16) | nullable | Локаль пользователя |
 | `first_seen_at` | timestamptz | not null | Первое событие |
 | `last_seen_at` | timestamptz | not null | Последняя активность |

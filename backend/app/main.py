@@ -62,6 +62,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.agent_cache = None
     app.state.agent_lock = asyncio.Lock()
 
+    if settings.admin_id is not None:
+        async with session_factory() as session:
+            await repo.promote_admin(session, max_user_id=settings.admin_id)
+            await session.commit()
+            logger.info("admin_initialized", admin_id=settings.admin_id)
+
     async def build_agent() -> HHDocsAgent:
         async with app.state.agent_lock:
             if app.state.agent_cache is not None:
