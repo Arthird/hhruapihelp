@@ -78,7 +78,8 @@ README.md
 
 MAX is not a bot state repository:
 
-- the `GET /chats` method is no longer available, so the chat list cannot be obtained by request;
+- the server-side `GET /chats` method is no longer available, so the chat list cannot be
+  obtained by request; the SDK may still expose a stale `getAllChats` method;
 - built-in SDK sessions by default live only in memory and are lost during restart;
 - long polling can re-deliver update, and the handler may fall after receiving
   messages, but before sending the answer;

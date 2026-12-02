@@ -14,8 +14,8 @@
 
 ## Возможности
 
-- ответы только по найденным фрагментам документации HH.ru без обязательного указания
-  источника;
+- ответы на вопросы об API HH.ru только по найденным фрагментам документации, без
+  обязательного указания источника;
 - сохранение пользователей, чатов, диалогов, сообщений и истории в PostgreSQL;
 - идемпотентная обработка update: повторная доставка не вызывает модель и не отправляет
   ответ второй раз;
@@ -23,7 +23,8 @@
 - учёт истории диалога: уточнения переформулируются в самостоятельный поисковый запрос, а
   вопросы о переписке отвечаются без RAG;
 - long polling MAX без webhook и белого IP;
-- отправка длинных ответов частями до 4000 символов и многострочного кода отдельным файлом;
+- транспортная отправка ответа частями до 4000 символов и многострочного кода отдельным
+  файлом; backend дополнительно ограничивает обычный сгенерированный ответ 3900 символами;
 - команды `/start`, `/help`, `/clear`, `/am_i_admin`;
 - административные команды `/sync` и `/sync_status` для пользователя из `ADMIN_ID`;
 - автоматическая загрузка актуального OpenAPI HH и фоновое обновление pgvector-индекса.
@@ -117,7 +118,7 @@ MAX API  ◄── long polling ──  max-bot (TypeScript)
 curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
   -H "Authorization: Bearer $INTERNAL_API_TOKEN" \
   -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: demo:1:message-1' \
+  -H 'Idempotency-Key: message_created:1760000000000:message-1' \
   -d '{
     "update_type": "message_created",
     "update_timestamp": 1760000000000,
@@ -137,6 +138,10 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 Все секреты и настройки передаются через `.env` в корне проекта. Файл `.env` не коммитится;
 в git хранится только `.env.example`. Python загружает значения через `load_env()` из
 `backend/app/config.py`, TypeScript — через `dotenv` в `max-bot/src/config.ts`.
+`docker compose` передаёт один общий `env_file` обоим контейнерам, поэтому `max-bot`
+технически получает в окружение и backend-переменные, включая
+`YANDEX_CLOUD_API_KEY`; код `max-bot` их не читает. Для меньшей поверхности атаки
+можно разделить окружения контейнеров отдельной задачей.
 
 Выбранная модель `MODEL_NAME` **обязана поддерживать tool calling**: RAG-агент вызывает
 инструмент `search_hh_docs`, и без этой возможности ответы будут неполными. Проверка
@@ -146,7 +151,7 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 | ----------------------------------- | ----------: | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | `MAX_BOT_API_KEY`                   |          да | Токен бота MAX из бизнес-кабинета.                                                              | `1234567890:AA...`                                               |
 | `MAX_API_BASE_URL`                  |          да | Базовый URL MAX Bot API. Разрешён только актуальный `platform-api2`.                            | `https://platform-api2.max.ru`                                   |
-| `MAX_ROOT_CA_PATH`                  |          да | Путь к корневому CA Минцифры внутри контейнера `max-bot`.                                       | `/app/certs/russian_trusted_root_ca.pem`                         |
+| `MAX_ROOT_CA_PATH`                  |          да | Проверяемый при старте путь к корневому CA Минцифры; значение должно совпадать с файлом из `NODE_EXTRA_CA_CERTS`. | `/app/certs/russian_trusted_root_ca.pem`                         |
 | `ADMIN_ID`                          |         нет | MAX user ID единственного администратора для `/sync`, `/sync_status` и knowledge API.            | `123456789`                                                      |
 | `BACKEND_BASE_URL`                  |          да | Адрес backend для `max-bot`; в compose переопределяется на `http://backend:8000`.               | `http://backend:8000`                                            |
 | `INTERNAL_API_TOKEN`                |          да | Длинный случайный токен для запросов `max-bot → backend`.                                       | `change-me-long-random-value`                                    |
@@ -194,9 +199,9 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 
 Backend скачивает актуальный YAML с `HH_OPENAPI_URL` при каждом старте, конвертирует его
 Widdershins в Markdown, добавляет Redoc-ссылки через `doc_preparing/add_links.mjs` и хранит
-runtime-копии в Docker volume `knowledge_runtime`. Если итоговый checksum Markdown
-изменился, новая версия строится в отдельной pgvector-таблице и активируется только после
-успешного smoke retrieval. Подробности импорта:
+runtime-копии в Docker volume `knowledge_runtime`. Если изменились checksum YAML или
+Markdown либо настройки эмбеддингов, новая версия строится в отдельной pgvector-таблице и
+активируется только после непустого smoke retrieval. Подробности импорта:
 `docs/doc_import_explanation.md`.
 
 Команда администратора `/sync` запускает тот же конвейер в фоне, `/sync_status` показывает
@@ -206,12 +211,13 @@ runtime-копии в Docker volume `knowledge_runtime`. Если итоговы
 процесса доступен через административную команду `/sync`. Команда ожидает только запуска
 фоновой задачи; результат проверяется через `/sync_status`.
 
-Принудительная переиндексация неизменённого Markdown в текущем API не выполняется: новая
-версия создаётся при изменении checksum или модели эмбеддингов. Старая версия остаётся в
-БД со статусом `superseded`.
+Принудительная переиндексация при неизменных YAML, Markdown, модели и размерности
+эмбеддингов в текущем API не выполняется: новая версия создаётся при изменении любого из
+этих параметров. При успешной активации предыдущая версия получает статус `superseded`.
 
-Первичная индексация 2547 чанков занимает несколько минут: embeddings вызываются
-последовательно с ограничением около 8 запросов/с и retry на `RESOURCE_EXHAUSTED`.
+Первичная индексация нескольких тысяч чанков занимает несколько минут: embeddings
+вызываются последовательно с ограничением около 8 запросов/с и retry на
+`RESOURCE_EXHAUSTED`.
 Прогресс виден в логах контейнера; backend остаётся доступным и продолжает отвечать по
 текущей активной версии, пока новая версия строится.
 
@@ -308,20 +314,25 @@ docker compose up -d --force-recreate backend max-bot
 - **Long polling, не webhook.** У проекта нет белого IP и HTTPS-домена на порту 443,
   поэтому используется `bot.start({ mode: "polling" })`. Webhook-код отсутствует.
 - **CA Минцифры.** `platform-api2.max.ru` не доверяется стандартным хранилищам Node.
-  Корневой сертификат лежит в `max-bot/certs/russian_trusted_root_ca.pem` и подключается
-  через `NODE_EXTRA_CA_CERTS`. Проверка TLS не отключается.
-- **4000 символов.** Текст режется по code points, сначала по переводу строки, затем по
-  пробелу. Пробелы между частями не теряются.
+  Корневой сертификат лежит в `max-bot/certs/russian_trusted_root_ca.pem`. Образ задаёт
+  `NODE_EXTRA_CA_CERTS`; при локальном запуске вне образа задайте эту переменную сам.
+  Проверка TLS не отключается.
+- **4000 символов.** `max-bot` режет текст по code points, сначала по переводу строки, затем
+  по пробелу. Разделитель переносится в следующую часть, поэтому при обратной склейке части
+  образуют исходный текст.
 - **Нет markdown-таблиц и списков.** Промпт требует обычные абзацы; backend дополнительно
   разворачивает маркированные и нумерованные пункты в обычные строки.
-- **Единый промпт.** `prompts/initial.md` задаёт стиль, роль и пример ответа, а
-  `SYSTEM_RULES` в `backend/app/rag/agent.py` — только RAG, историю и безопасность.
+- **Два уровня промпта.** `prompts/initial.md` задаёт роль, стиль и пример ответа, а
+  `SYSTEM_RULES` в `backend/app/rag/agent.py` добавляет RAG, историю, безопасность,
+  структуру ответа и ограничения формата MAX с более высоким приоритетом.
 - **Многострочный код.** MAX схлопывает переводы строк в блоках кода, поэтому backend
   выносит его в файл-вложение, а транспорт загружает файл в MAX.
-- **Нет `GET /chats`.** Чаты сохраняются из update `bot_added`, `bot_started` и помечаются
-  удалёнными при `bot_removed`, `dialog_removed`.
+- **Нет серверного `GET /chats`.** Чаты сохраняются из update `bot_added`, `bot_started` и
+  помечаются удалёнными при `bot_removed`, `dialog_removed`; наличие `getAllChats` в SDK не
+  означает доступность серверного списка.
 - **Callback-кнопки.** Ответ на callback отправляется через `POST /answers`; лимит — не более
-  2 ответов в секунду на чат. Backend поддерживает `clear`, `help` и feedback-действия.
+  2 ответов в секунду на чат. Backend обрабатывает callback `clear` и `feedback:*`; справка
+  `/help` доступна текстовой командой.
 
 ## Разработка и проверки
 
@@ -332,6 +343,7 @@ python -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/ruff check backend
 .venv/bin/ruff format --check backend/app backend/scripts backend/tests
+.venv/bin/mypy backend/app backend/scripts
 .venv/bin/pytest backend/tests
 ```
 
@@ -355,21 +367,10 @@ npm run build
 docker compose config --quiet
 ```
 
-Результаты финальной проверки:
-
-- backend-тесты: 67 backend-тестов; 41 unit проходит без БД, 26 PostgreSQL-сценариев
-  выполняется при `TEST_DATABASE_URL`; все 67/67 прошли на PostgreSQL 18.
-  `ruff check`, `ruff format --check` и `mypy` проходят;
-- MAX Bot: 22/22 теста, `typecheck`, `lint` и `build` проходят;
-- генератор Redoc-ссылок: 6/6 тестов;
-- `smoke_llm`: tool calling доступен, embedding-размерность 256;
-- RAG-ответ на вопрос о вакансиях находит `get-vacancies`, возвращает JSON-вложения, а
-  найденные источники сохраняются в `llm_runs`;
-- `alembic upgrade head` проверен на отдельной пустой БД PostgreSQL 17 с pgvector. Полный
-  прогон на локальном PostgreSQL 18 остановился из-за отсутствия системного `pgvector`, поэтому
-  миграция `0007` проверена отдельно после `alembic stamp`.
-- сервисы `db`, `backend` и `max-bot` запускаются через `docker compose` и проходят
-  healthcheck.
+В CI или перед релизом дополнительно выполните проверку на чистой PostgreSQL с pgvector:
+`alembic upgrade head`, интеграционные тесты с `TEST_DATABASE_URL`, `smoke_llm` с реальными
+ключами Yandex Cloud и контрольные вопросы к работающему боту. Эти проверки требуют внешней
+БД и секретов, поэтому не выполняются обычным unit-прогоном.
 
 ## Структура репозитория
 

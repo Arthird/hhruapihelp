@@ -1,4 +1,4 @@
-# Миграции БД, ветки и восстановление Alembic
+# Миграции БД и восстановление Alembic
 
 PostgreSQL хранит применённые миграции в таблице `alembic_version`. Это состояние
 относится к Docker volume, а не к текущей git-ветке. Если в базе записана ревизия,
@@ -24,16 +24,21 @@ Can't locate revision identified by '0008_add_user_admin_flag'
    В строке состояния должна быть именованная ветка, например
    `## admin-feature-add`, а не `## HEAD (no branch)`.
 
-2. Выберите одну ветку и не смешивайте её с другой версией схемы. Для admin-функций
-   нужна ветка, содержащая `0008_add_user_admin_flag`; после слияния этой функции в
-   `master` используйте обновлённый `master`.
+2. Выберите одну ветку и не смешивайте её с другой версией схемы. Сверьте имя ветки и
+   ревизии с `backend/migrations/versions`; не переключайтесь между checkout с разными
+   наборами миграций при той же базе.
 
-3. Убедитесь, что в checkout есть миграции этой ветки:
+3. Убедитесь, что в checkout есть вся цепочка миграций и ровно одна head-ревизия:
 
    ```bash
    git log -1 --oneline
    rg -n '^revision: str = ' backend/migrations/versions
+   .venv/bin/alembic -c backend/alembic.ini heads
    ```
+
+   Команда `alembic` выше выполняется локально после установки Python-зависимостей. Если
+   виртуальное окружение ещё не создано, пропустите её и проверьте `heads` после запуска
+   backend на шаге 5.
 
 4. Если стек уже запускался, сравните ревизию живой БД с доступными миграциями:
 
@@ -59,7 +64,8 @@ Can't locate revision identified by '0008_add_user_admin_flag'
    ```
 
    Запуск успешен, когда `db` и `backend` имеют статус `healthy`, а `max-bot` подключился
-   к MAX через long polling.
+   к MAX через long polling. При первом старте `/ready` возвращает 503, пока не построен
+   начальный индекс знаний.
 
 ## Если backend не стартует из-за отсутствующей ревизии
 
@@ -70,20 +76,22 @@ docker compose ps -a
 docker compose logs --no-color --tail=100 backend
 
 git status --short --branch
-git log --all -S'0008_add_user_admin_flag' --oneline -- backend/migrations/versions
-git show <commit>:backend/migrations/versions/0008_add_user_admin_flag.py
+revision='0009_use_admin_id_only'  # замените на значение из alembic_version
+git log --all -S"$revision" --oneline -- backend/migrations/versions
+git grep -n "revision: str = \"$revision\"" $(git rev-list --all)
 ```
 
-В последней команде замените `<commit>` на SHA из вывода `git log`; если имя файла в
-вашем репозитории другое, подставьте его полный путь. `git log` может напечатать
-несколько коммитов, где файл менялся. Это нормально.
+Значение `revision` выше приведено для примера; сначала получите фактическое значение из
+таблицы `alembic_version`. `git grep` найдёт коммит и файл, в котором определена ревизия.
+Затем извлеките файл командой `git show <commit>:<path>` и восстановите всю цепочку от
+ближайшей общей ревизии.
 
 Предпочтительное исправление — перейти на именованную ветку, в которой есть эта
 миграция, сохранив локальную работу:
 
 ```bash
 git stash push --include-untracked -m 'before switching migration branch'
-git switch admin-feature-add
+git switch <branch-with-missing-revision>
 git stash pop
 docker compose up --build -d
 ```
