@@ -36,12 +36,12 @@ def create_vector_store(settings: Settings, table_name: str) -> PGVectorStore:
     )
 
 
-def build_nodes(chunks: list[Chunk], *, version_id: int, source: str) -> list[TextNode]:
+def build_nodes(chunks: list[Chunk], *, version_id: int) -> list[TextNode]:
     return [
         TextNode(
             text=chunk.text,
             metadata={
-                "source": source,
+                "source": chunk.source,
                 "section": chunk.section,
                 "operation": chunk.operation or "",
                 "endpoint": chunk.endpoint or "",

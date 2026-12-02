@@ -13,6 +13,7 @@ ENDPOINT_RE = re.compile(
 @dataclass(frozen=True)
 class Chunk:
     text: str
+    source: str
     section: str
     operation: str | None
     endpoint: str | None
@@ -94,6 +95,7 @@ def split_markdown(
             chunks.append(
                 Chunk(
                     text=part,
+                    source=source,
                     section=item.section,
                     operation=item.operation,
                     endpoint=endpoint,

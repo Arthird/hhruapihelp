@@ -33,7 +33,6 @@ class _PreparedBuild:
     version_id: int
     table_name: str
     chunks: list[Any]
-    source_name: str
     chunk_count: int
 
 
@@ -404,7 +403,6 @@ class KnowledgeSyncService:
             version_id=version.id,
             table_name=version.table_name,
             chunks=chunks,
-            source_name=source_path.name,
             chunk_count=len(chunks),
         )
 
@@ -412,11 +410,7 @@ class KnowledgeSyncService:
         settings = self._settings
         store = create_vector_store(settings, prep.table_name)
         embedding = build_embedding(settings)
-        nodes = build_nodes(
-            prep.chunks,
-            version_id=prep.version_id,
-            source=prep.source_name,
-        )
+        nodes = build_nodes(prep.chunks, version_id=prep.version_id)
         try:
             vectors = await embedding.aget_text_embedding_batch(
                 [node.get_content() for node in nodes]

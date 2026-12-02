@@ -316,7 +316,6 @@ async def test_embeddings_are_built_after_preparation_commit(
             version_id=2,
             table_name="hh_docs_v2",
             chunks=[],
-            source_name="openapi.md",
             chunk_count=0,
         )
 

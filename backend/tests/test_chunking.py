@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from backend.app.rag.chunking import split_markdown
+from backend.app.rag.store import build_nodes
 
 
 def test_sections_and_endpoint_metadata() -> None:
@@ -56,3 +57,11 @@ def test_documentation_url_is_copied_to_every_part_of_long_section() -> None:
 
     assert len(chunks) > 1
     assert all(chunk.documentation_url == url for chunk in chunks)
+
+
+def test_source_is_stored_on_chunks_and_vector_nodes() -> None:
+    chunks = split_markdown("## section\n\nText", source="custom-docs.md")
+
+    assert chunks[0].source == "custom-docs.md"
+    nodes = build_nodes(chunks, version_id=42)
+    assert nodes[0].metadata["source"] == "custom-docs.md"
