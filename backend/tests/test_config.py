@@ -36,3 +36,23 @@ def test_missing_llm_settings_are_reported_without_values() -> None:
 def test_short_internal_token_is_rejected() -> None:
     with pytest.raises(ValueError):
         Settings.model_validate({"INTERNAL_API_TOKEN": "short"})
+
+
+def test_admin_id_is_parsed_and_blank_is_none() -> None:
+    settings = Settings.model_validate(
+        {
+            "INTERNAL_API_TOKEN": "x" * 20,
+            "DATABASE_URL": "postgresql+asyncpg://db",
+            "ADMIN_ID": "123",
+        }
+    )
+    blank = Settings.model_validate(
+        {
+            "INTERNAL_API_TOKEN": "x" * 20,
+            "DATABASE_URL": "postgresql+asyncpg://db",
+            "ADMIN_ID": "",
+        }
+    )
+
+    assert settings.admin_id == 123
+    assert blank.admin_id is None

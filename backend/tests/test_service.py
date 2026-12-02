@@ -212,3 +212,78 @@ async def test_reply_omits_sources_but_llm_run_keeps_them(
     run = await db_session.scalar(select(LLMRun))
     assert run is not None
     assert run.retrieved_chunks[0]["section"] == "get-vacancies"
+
+
+@pytest.mark.asyncio
+async def test_admin_commands_use_promoted_admin_status(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, _ = service
+    key, payload = make_payload("message_created:7:mid-7")
+    payload["message"]["text"] = "/am_i_admin"
+
+    first = await update_service.process(db_session, update_key=key, payload=payload)
+    assert first.reply is not None
+    assert first.reply.text == "False, id: 20"
+
+    from backend.app.db.repositories import promote_admin
+
+    await promote_admin(db_session, max_user_id=20)
+    second_payload = {
+        **payload,
+        "update_timestamp": 2,
+        "message": {"id": "mid-8", "text": "/am_i_admin", "timestamp": 2},
+    }
+    second = await update_service.process(
+        db_session, update_key="message_created:8:mid-8", payload=second_payload
+    )
+    assert second.reply is not None
+    assert second.reply.text == "True, id: 20"
+
+
+@pytest.mark.asyncio
+async def test_update_knowledge_is_available_only_to_admins(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, factory = service
+    key, payload = make_payload("message_created:9:mid-9")
+    payload["message"]["text"] = "/update_knowledge"
+
+    denied = await update_service.process(db_session, update_key=key, payload=payload)
+    assert denied.reply is not None
+    assert denied.reply.text.startswith("Неизвестная команда")
+    assert factory.calls == 0
+
+    from backend.app.db.repositories import promote_admin
+
+    await promote_admin(db_session, max_user_id=20)
+    admin_payload = {
+        **payload,
+        "update_timestamp": 3,
+        "message": {"id": "mid-10", "text": "/update_knowledge", "timestamp": 3},
+    }
+    allowed = await update_service.process(
+        db_session, update_key="message_created:10:mid-10", payload=admin_payload
+    )
+    assert allowed.reply is not None
+    assert allowed.reply.text == "Этой ф-ии пока нет :/"
+    assert factory.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_configured_admin_is_promoted_on_first_message(
+    db_session: AsyncSession,
+    service: tuple[UpdateService, CountingFactory],
+) -> None:
+    update_service, _ = service
+    configured = update_service._settings.model_copy(update={"admin_id": 20})
+    admin_service = UpdateService(settings=configured, agent_factory=update_service._agent_factory)
+    key, payload = make_payload("message_created:11:mid-11")
+    payload["message"]["text"] = "/am_i_admin"
+
+    result = await admin_service.process(db_session, update_key=key, payload=payload)
+
+    assert result.reply is not None
+    assert result.reply.text == "True, id: 20"

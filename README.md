@@ -24,7 +24,7 @@
   вопросы о переписке отвечаются без RAG;
 - long polling MAX без webhook и белого IP;
 - отправка длинных ответов частями до 4000 символов и многострочного кода отдельным файлом;
-- команды `/start`, `/help`, `/clear`.
+- команды `/start`, `/help`, `/clear`, `/am_i_admin`, `/update_knowledge` (для администратора).
 
 ## Архитектура
 
@@ -145,6 +145,7 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 | `BACKEND_BASE_URL`        |          да | Адрес backend для `max-bot`; в compose переопределяется на `http://backend:8000`.               | `http://backend:8000`                                            |
 | `INTERNAL_API_TOKEN`      |          да | Длинный случайный токен для запросов `max-bot → backend`.                                       | `change-me-long-random-value`                                    |
 | `BACKEND_TIMEOUT_SECONDS` |         нет | Таймаут вызова backend, секунды.                                                                | `60`                                                             |
+| `ADMIN_ID`                |         нет | MAX user id администратора; при старте backend включает для него `is_admin`.                    | `123456789`                                                      |
 | `POSTGRES_DB`             |          да | Имя базы данных.                                                                                | `hh_api_help`                                                    |
 | `POSTGRES_USER`           |          да | Пользователь PostgreSQL.                                                                        | `hh_api_help`                                                    |
 | `POSTGRES_PASSWORD`       |          да | Пароль PostgreSQL.                                                                              | `change-me`                                                      |

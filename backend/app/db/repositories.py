@@ -58,6 +58,12 @@ async def upsert_user(
     return user
 
 
+async def promote_admin(session: AsyncSession, *, max_user_id: int) -> None:
+    await session.execute(
+        update(MaxUser).where(MaxUser.max_user_id == max_user_id).values(is_admin=True)
+    )
+
+
 async def upsert_chat(
     session: AsyncSession,
     *,

@@ -70,6 +70,9 @@ class UpdateService:
             is_bot=bool(user_payload.get("is_bot", False)),
             locale=payload.get("user_locale"),
         )
+        if self._settings.admin_id == user.max_user_id and not user.is_admin:
+            user.is_admin = True
+            await session.flush()
         chat = await repo.upsert_chat(
             session,
             max_chat_id=int(chat_payload["id"]),
@@ -182,7 +185,9 @@ class UpdateService:
         )
 
         if question.startswith("/"):
-            return await self._handle_command(session, reserved, conversation, chat, question)
+            return await self._handle_command(
+                session, reserved, conversation, chat, user, question
+            )
 
         history = await self._history(session, conversation.id)
         try:
@@ -272,6 +277,7 @@ class UpdateService:
         reserved: repo.ProcessedUpdate,
         conversation: repo.Conversation,
         chat: repo.MaxChat,
+        user: repo.MaxUser,
         question: str,
     ) -> UpdateResult:
         command = question.split(maxsplit=1)[0].lower()
@@ -285,6 +291,10 @@ class UpdateService:
                 session, chat_id=chat.id, user_id=conversation.user_id, reason="command"
             )
             text = "Контекст очищен. Задайте новый вопрос."
+        elif command == "/am_i_admin":
+            text = f"{user.is_admin}, id: {user.max_user_id}"
+        elif command == "/update_knowledge" and user.is_admin:
+            text = "Этой ф-ии пока нет :/"
         else:
             text = "Неизвестная команда. Доступны /start, /help и /clear."
         outbound = await repo.add_outbound_message(

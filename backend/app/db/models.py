@@ -37,6 +37,9 @@ class MaxUser(Base):
     last_name: Mapped[str | None] = mapped_column(String(255))
     username: Mapped[str | None] = mapped_column(String(255))
     is_bot: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_admin: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
     locale: Mapped[str | None] = mapped_column(String(16))
     first_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -46,6 +49,17 @@ class MaxUser(Base):
     )
 
     conversations: Mapped[list[Conversation]] = relationship(back_populates="user")
+
+
+class Admin(Base):
+    __tablename__ = "admins"
+
+    max_user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    is_bootstrap: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by_max_user_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class MaxChat(Base):
@@ -107,6 +121,12 @@ class Message(Base):
     __table_args__ = (
         Index("ix_messages_conversation_created", "conversation_id", "created_at"),
         Index(
+            "uq_messages_update_key",
+            "update_key",
+            unique=True,
+            postgresql_where=text("update_key IS NOT NULL"),
+        ),
+        Index(
             "uq_messages_conversation_max_message_id",
             "conversation_id",
             "max_message_id",
@@ -137,6 +157,7 @@ class Message(Base):
 
 class ProcessedUpdate(Base):
     __tablename__ = "processed_updates"
+    __table_args__ = (Index("ix_processed_updates_processing_lease", "status", "lease_expires_at"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     update_key: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
@@ -152,6 +173,14 @@ class ProcessedUpdate(Base):
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
     error_code: Mapped[str | None] = mapped_column(String(64))
+    processing_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    processing_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    processing_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    queue_wait_ms: Mapped[int | None] = mapped_column(Integer)
+    generation_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -160,7 +189,10 @@ class ProcessedUpdate(Base):
 
 class LLMRun(Base):
     __tablename__ = "llm_runs"
-    __table_args__ = (Index("ix_llm_runs_conversation_created", "conversation_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_llm_runs_conversation_created", "conversation_id", "created_at"),
+        Index("uq_llm_runs_update_key", "update_key", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"), nullable=False)
@@ -174,6 +206,8 @@ class LLMRun(Base):
     request_tokens: Mapped[int | None] = mapped_column(Integer)
     response_tokens: Mapped[int | None] = mapped_column(Integer)
     latency_ms: Mapped[int | None] = mapped_column(Integer)
+    pipeline_latency_ms: Mapped[int | None] = mapped_column(Integer)
+    queue_wait_ms: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     error_code: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
@@ -209,6 +243,7 @@ class KnowledgeVersion(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     source_path: Mapped[str] = mapped_column(String(512), nullable=False)
     source_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_yaml_sha256: Mapped[str | None] = mapped_column(String(64))
     embedding_model: Mapped[str] = mapped_column(String(255), nullable=False)
     embedding_dim: Mapped[int] = mapped_column(Integer, nullable=False)
     chunk_count: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -218,3 +253,24 @@ class KnowledgeVersion(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class KnowledgeRefreshJob(Base):
+    __tablename__ = "knowledge_refresh_jobs"
+    __table_args__ = (Index("ix_knowledge_refresh_jobs_started", "started_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    trigger: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    attempt: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    actor_max_user_id: Mapped[int | None] = mapped_column(BigInteger)
+    yaml_sha256: Mapped[str | None] = mapped_column(String(64))
+    markdown_sha256: Mapped[str | None] = mapped_column(String(64))
+    previous_version_id: Mapped[int | None] = mapped_column(ForeignKey("knowledge_versions.id"))
+    new_version_id: Mapped[int | None] = mapped_column(ForeignKey("knowledge_versions.id"))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
