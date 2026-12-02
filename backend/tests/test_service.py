@@ -65,7 +65,6 @@ def settings() -> Settings:
             "MODEL_NAME": "test-model",
             "YANDEX_CLOUD_FOLDER": "folder",
             "YANDEX_CLOUD_API_KEY": "key",
-            "MAX_ADMIN_USER_IDS": "20",
         }
     )
 

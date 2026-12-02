@@ -16,7 +16,8 @@ Key properties of the system:
 - the working status of the dialogues and service data are stored in PostgreSQL;
 - integration with MAX works through long polling, not through webhooks.
 
-Source documentation HH.ru: <https://github.com/hhru/api>, folder `docs`.
+Source documentation HH.ru: <https://api.hh.ru/openapi/specification/public>; repository
+documentation: <https://github.com/hhru/api>, folder `docs`.
 Initial system prompt: `prompts/initial.md`.
 
 ## 2. Mandatory architecture
@@ -62,12 +63,11 @@ backend/
     llm/ # Yandex/OpenAILike
     rag/ # indexing and retrieval
     orchestrator/ # one query response scenario
-  data/hh_api.md # copy of the prepared documentation
-  Migrations/ # Alembic
+    knowledge/ # automatic OpenAPI -> Markdown -> pgvector refresh
+  migrations/ # Alembic
   tests/
 prompts/initial.md
 docs/architecture.md
-PLAN.md
 docker-compose.yml
 requirements.txt # single list of Python addictions
 .env.example

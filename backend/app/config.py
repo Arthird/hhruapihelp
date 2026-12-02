@@ -28,7 +28,6 @@ class Settings(BaseSettings):
     max_api_base_url: str = "https://platform-api2.max.ru"
     max_bot_api_key: SecretStr | None = None
     max_root_ca_path: str | None = None
-    max_admin_user_ids: str = ""
 
     backend_base_url: str = "http://127.0.0.1:8000"
     internal_api_token: SecretStr = Field(min_length=16)
@@ -105,6 +104,9 @@ class Settings(BaseSettings):
             return None
         return value
 
+    def is_admin(self, max_user_id: int) -> bool:
+        return self.admin_id is not None and max_user_id == self.admin_id
+
     @property
     def sqlalchemy_url(self) -> str:
         if self.database_url:
@@ -148,13 +150,6 @@ class Settings(BaseSettings):
     def resolved_prompt_path(self) -> Path:
         path = self.prompt_path
         return path if path.is_absolute() else REPOSITORY_ROOT / path
-
-    @property
-    def bootstrap_admin_max_user_ids(self) -> tuple[int, ...]:
-        values = {int(item.strip()) for item in self.max_admin_user_ids.split(",") if item.strip()}
-        if any(value <= 0 for value in values):
-            raise ValueError("MAX_ADMIN_USER_IDS must contain positive integer IDs")
-        return tuple(sorted(values))
 
 
 @lru_cache(maxsize=1)

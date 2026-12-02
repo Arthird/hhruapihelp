@@ -24,9 +24,8 @@
   вопросы о переписке отвечаются без RAG;
 - long polling MAX без webhook и белого IP;
 - отправка длинных ответов частями до 4000 символов и многострочного кода отдельным файлом;
-- команды `/start`, `/help`, `/clear`, `/am_i_admin`, `/update_knowledge` (для администратора).
-- административные команды `/sync`, `/sync_status`, `/admin_add`, `/admin_remove` и
-  `/admin_list`;
+- команды `/start`, `/help`, `/clear`, `/am_i_admin`;
+- административные команды `/sync` и `/sync_status` для пользователя из `ADMIN_ID`;
 - автоматическая загрузка актуального OpenAPI HH и фоновое обновление pgvector-индекса.
 
 ## Архитектура
@@ -41,7 +40,7 @@ MAX API  ◄── long polling ──  max-bot (TypeScript)
                              └── Yandex Assistant (OpenAILike)
 ```
 
-Подробнее: `docs/architecture.md`, план этапов и критерии готовности: `PLAN.md`.
+Подробнее: `docs/architecture.md`.
 
 ## Быстрый запуск
 
@@ -52,43 +51,35 @@ MAX API  ◄── long polling ──  max-bot (TypeScript)
    ```
 
 2. Скопируйте пример окружения, заполните секреты и укажите свой MAX user ID в
-   `MAX_ADMIN_USER_IDS`:
-
-3. Скопируйте пример окружения и заполните секреты:
+   `ADMIN_ID`:
 
    ```bash
    cp .env.example .env
    ```
 
-4. Соберите и запустите сервисы:
+3. Соберите и запустите сервисы:
 
    ```bash
    docker compose up --build -d
    ```
 
-5. Примените миграции (backend делает это автоматически при старте, но команда полезна для
+4. Примените миграции (backend делает это автоматически при старте, но команда полезна для
    ручной проверки):
 
    ```bash
    docker compose exec backend alembic -c /app/backend/alembic.ini upgrade head
    ```
 
-6. Проверьте модель и эмбеддинги (модель должна поддерживать tool calling):
+5. Проверьте модель и эмбеддинги (модель должна поддерживать tool calling):
 
    ```bash
    docker compose exec backend python -m backend.scripts.smoke_llm
    ```
 
-7. Индекс документации скачивается и строится автоматически при старте backend. Проверяйте
-   готовность через `/health`; после первичной индексации сервис станет healthy.
+6. Индекс документации скачивается и строится автоматически при старте backend. Проверяйте
+   готовность через `/ready`; после первичной индексации сервис станет healthy.
 
-8. Постройте индекс документации:
-
-   ```bash
-   docker compose exec backend python -m backend.scripts.sync_knowledge
-   ```
-
-9. Проверьте состояние:
+7. Проверьте состояние:
 
    ```bash
    curl -s http://127.0.0.1:8000/health
@@ -156,8 +147,7 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 | `MAX_BOT_API_KEY`                   |          да | Токен бота MAX из бизнес-кабинета.                                                              | `1234567890:AA...`                                               |
 | `MAX_API_BASE_URL`                  |          да | Базовый URL MAX Bot API. Разрешён только актуальный `platform-api2`.                            | `https://platform-api2.max.ru`                                   |
 | `MAX_ROOT_CA_PATH`                  |          да | Путь к корневому CA Минцифры внутри контейнера `max-bot`.                                       | `/app/certs/russian_trusted_root_ca.pem`                         |
-| `MAX_ADMIN_USER_IDS`                |          да | Глобальные bootstrap-администраторы через запятую.                                              | `123456789,987654321`                                            |
-| `ADMIN_ID`                          |         нет | MAX user id администратора; при старте backend включает для него `is_admin`.                    | `123456789`                                                      |
+| `ADMIN_ID`                          |         нет | MAX user ID единственного администратора для `/sync`, `/sync_status` и knowledge API.            | `123456789`                                                      |
 | `BACKEND_BASE_URL`                  |          да | Адрес backend для `max-bot`; в compose переопределяется на `http://backend:8000`.               | `http://backend:8000`                                            |
 | `INTERNAL_API_TOKEN`                |          да | Длинный случайный токен для запросов `max-bot → backend`.                                       | `change-me-long-random-value`                                    |
 | `BACKEND_HTTP_TIMEOUT_SECONDS`      |         нет | Таймаут одной HTTP-попытки `max-bot → backend`, секунды.                                         | `310`                                                            |
@@ -183,7 +173,7 @@ curl -sS -X POST http://127.0.0.1:8000/internal/v1/updates \
 | `HH_OPENAPI_URL`                    |         нет | Официальный URL OpenAPI спецификации HH.                                                        | `https://api.hh.ru/openapi/specification/public`                 |
 | `KNOWLEDGE_INPUT_PATH`              |         нет | Runtime-копия скачанного OpenAPI YAML.                                                          | `/app/runtime/knowledge/openapi.yml`                             |
 | `KNOWLEDGE_SOURCE_PATH`             |         нет | Runtime-копия Markdown после Widdershins.                                                       | `/app/runtime/knowledge/openapi.md`                              |
-| `KNOWLEDGE_PATH`                    |         нет | Рабочая Markdown-копия для чанкинга и индексации.                                               | `/app/runtime/knowledge/hh_api.md`                               |
+| `KNOWLEDGE_PATH`                    |         нет | Runtime-копия Markdown, публикуемая после успешной активации версии.                             | `/app/runtime/knowledge/hh_api.md`                               |
 | `WIDDERSHINS_BIN`                   |         нет | Исполняемый файл Widdershins в backend-контейнере.                                              | `/app/doc_preparing/node_modules/.bin/widdershins`               |
 | `ADD_LINKS_SCRIPT`                  |         нет | Скрипт добавления Redoc-ссылок в автоматическом pipeline.                                       | `/app/doc_preparing/add_links.mjs`                               |
 | `KNOWLEDGE_REFRESH_TIMEOUT_SECONDS` |         нет | Таймаут скачивания и конвертации, секунды.                                                      | `120`                                                            |
@@ -210,9 +200,7 @@ runtime-копии в Docker volume `knowledge_runtime`. Если итоговы
 `docs/doc_import_explanation.md`.
 
 Команда администратора `/sync` запускает тот же конвейер в фоне, `/sync_status` показывает
-этап, checksum и версию знаний. Bootstrap-администраторы задаются в `MAX_ADMIN_USER_IDS`;
-они не удаляются командой. Остальных админов можно добавлять и удалять по числовому MAX
-user ID.
+этап, checksum и версию знаний. Администратор задаётся единственным `ADMIN_ID` в `.env`.
 
 Первичная индексация запускается автоматически при старте backend. Ручной запуск того же
 процесса доступен через административную команду `/sync`. Команда ожидает только запуска
@@ -232,14 +220,13 @@ Retrieval двухступенчатый. Сначала агент выбира
 включаются в embedding-текст чанка, поэтому поиск различает похожие методы вроде
 `GET /vacancies` и `GET /vacancies/{vacancy_id}`.
 
-`doc_preparing/convert.sh` после Widdershins добавляет к каждой операции подготовленной
-документации ссылку вида
+Backend после Widdershins запускает `doc_preparing/add_links.mjs`, который добавляет к
+каждой операции ссылку вида
 `https://api.hh.ru/openapi/redoc#tag/<tag-slug>/operation/<operationId>`. Тег берётся из
 раздела операции в Markdown, а slug строится по правилам Redoc. При ответе на API-вопрос
 backend добавляет последними строками до трёх уникальных ссылок на найденные методы.
 Если конкретный метод определить нельзя, используется корневая страница документации.
-Ссылки сохраняются в `llm_runs.retrieved_chunks`; после изменения документации выполните
-переиндексацию, чтобы новый URL появился в активной версии знаний.
+Ссылки сохраняются в `llm_runs.retrieved_chunks`.
 
 ## Внутренний API
 
@@ -289,23 +276,17 @@ POST /internal/v1/updates/<url-encoded-key>/delivered
 пока доставка не подтверждена, и `reply: null` после подтверждения. Модель повторно не
 вызывается.
 
-Административные методы требуют `INTERNAL_API_TOKEN` и `actor_max_user_id` действующего
-администратора:
+Административные методы требуют `INTERNAL_API_TOKEN` и `actor_max_user_id`, равный
+`ADMIN_ID`:
 
 ```http
-GET    /internal/v1/admins?actor_max_user_id=<id>
-GET    /internal/v1/admins/status?max_user_id=<id>
-POST   /internal/v1/admins
-DELETE /internal/v1/admins/<id>?actor_max_user_id=<id>
-POST   /internal/v1/admins/commands/ack
 POST   /internal/v1/knowledge/refresh?actor_max_user_id=<id>
 GET    /internal/v1/knowledge/status?actor_max_user_id=<id>
 ```
 
-`max-bot` передаёт `/sync` и управление администраторами через общий
-`POST /internal/v1/updates`. Ключ события резервируется в `processed_updates` до выполнения
-команды; повторная доставка возвращает сохранённый ответ, а отказ неадминистратору также
-завершает update. `/admins/commands/ack` сохранён для совместимости старых клиентов.
+`max-bot` передаёт `/sync` и `/sync_status` через общий `POST /internal/v1/updates`. Ключ
+события резервируется в `processed_updates` до выполнения команды; повторная доставка
+возвращает сохранённый ответ, а отказ неадминистратору также завершает update.
 
 Если после обновления меняются backend-код или Dockerfile, пересоберите образы и пересоздайте
 контейнеры:
@@ -340,8 +321,7 @@ docker compose up -d --force-recreate backend max-bot
 - **Нет `GET /chats`.** Чаты сохраняются из update `bot_added`, `bot_started` и помечаются
   удалёнными при `bot_removed`, `dialog_removed`.
 - **Callback-кнопки.** Ответ на callback отправляется через `POST /answers`; лимит — не более
-  2 ответов в секунду на чат. В текущем MVP клавиатуры не создаются, обработчик готов к
-  добавлению feedback-кнопок.
+  2 ответов в секунду на чат. Backend поддерживает `clear`, `help` и feedback-действия.
 
 ## Разработка и проверки
 

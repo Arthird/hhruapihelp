@@ -1,8 +1,8 @@
 # Архитектура HH API Help Bot
 
 Документ фиксирует целевую архитектуру, модель данных и ключевые технические решения. Он
-дополняет `AGENTS.md` и `PLAN.md`; при изменении контрактов или схемы БД его нужно обновлять
-в том же коммите.
+дополняет `AGENTS.md`; при изменении контрактов или схемы БД его нужно обновлять в том же
+коммите.
 
 ## 1. Обзор системы
 
@@ -112,9 +112,9 @@ Backend при повторном запросе с тем же ключом в�
 
 Административная команда `/sync` проходит через общий идемпотентный
 `POST /internal/v1/updates`; backend резервирует событие до выполнения команды.
-`/sync_status` читает состояние последней задачи из PostgreSQL. Backend проверяет роль по
-`admins`, поэтому административный текст не передаётся в LLM. Автоматических рассылок в
-MAX нет.
+`/sync_status` читает состояние последней задачи из PostgreSQL. Backend разрешает обе
+команды только пользователю из `ADMIN_ID`, поэтому административный текст не передаётся в
+LLM. Автоматических рассылок в MAX нет.
 
 ## 3. Модель данных
 
@@ -128,24 +128,14 @@ MAX нет.
 | `last_name` | varchar(255) | nullable | Фамилия |
 | `username` | varchar(255) | nullable | Username MAX |
 | `is_bot` | boolean | not null default false | Признак бота |
-| `is_admin` | boolean | not null default false | Признак администратора |
 | `locale` | varchar(16) | nullable | Локаль пользователя |
 | `first_seen_at` | timestamptz | not null | Первое событие |
 | `last_seen_at` | timestamptz | not null | Последняя активность |
 
 Индекс: `unique(max_user_id)`.
 
-### 3.1.1. `admins`
-
-| Поле | Тип | Ограничения | Назначение |
-|---|---|---|---|
-| `max_user_id` | bigint PK | not null | Глобальный MAX user ID администратора |
-| `is_bootstrap` | boolean | not null | Назначен из `MAX_ADMIN_USER_IDS`, нельзя удалить командой |
-| `created_by_max_user_id` | bigint | nullable | Кто добавил администратора |
-| `created_at` | timestamptz | not null | Время назначения |
-
-Первый администратор задаётся через `.env`. Backend при каждом старте восстанавливает
-bootstrap-записи и не позволяет обычной командой удалить их или последнего администратора.
+Администратор не хранится в БД: backend сравнивает `max_user_id` с единственным `ADMIN_ID`
+из `.env`. Это исключает расхождение между конфигурацией и ролью пользователя.
 
 ### 3.2. `max_chats`
 
@@ -348,7 +338,7 @@ bootstrap-записи и не позволяет обычной командо�
 ```json
 {
   "text": "фрагмент документации",
-  "source": "hh_api.md",
+  "source": "openapi.md",
   "section": "Вакансии",
   "endpoint": "GET /vacancies",
   "documentation_url": "https://api.hh.ru/openapi/redoc#tag/Poisk-vakansij/operation/get-vacancies",
@@ -429,21 +419,16 @@ Markdown и сохраняется в metadata каждого чанка.
 ID:
 
 ```text
-GET    /internal/v1/admins/status?max_user_id=<id>
-GET    /internal/v1/admins?actor_max_user_id=<id>
-POST   /internal/v1/admins
-DELETE /internal/v1/admins/<id>?actor_max_user_id=<id>
-POST   /internal/v1/admins/commands/ack
 POST   /internal/v1/knowledge/refresh?actor_max_user_id=<id>
 GET    /internal/v1/knowledge/status?actor_max_user_id=<id>
 ```
 
 `max-bot` передаёт административные команды через общий `/internal/v1/updates`. Backend
-атомарно резервирует update в `processed_updates` до выполнения `/sync`, `/admin_add` или
-`/admin_remove`, поэтому повторная доставка возвращает сохранённый ответ без повторного
+атомарно резервирует update в `processed_updates` до выполнения `/sync` или
+`/sync_status`, поэтому повторная доставка возвращает сохранённый ответ без повторного
 действия. Отказ неадминистратору завершает update как обычный ответ. `/knowledge/refresh`
-оставлен для совместимости и запускает ту же фоновую задачу; прогресс читается через
-`/knowledge/status`.
+оставлен для запуска той же фоновой задачи; прогресс читается через `/knowledge/status`.
+Оба endpoint разрешены только при `actor_max_user_id == ADMIN_ID`.
 
 `GET /internal/v1/updates/{update_key}/status` возвращает `reply`, если он уже сохранён, либо
 `status=processing`/`queued`. Транспорт использует его после клиентского timeout или повторной
@@ -514,7 +499,7 @@ GET    /internal/v1/knowledge/status?actor_max_user_id=<id>
 
 - Webhooks и публичный HTTPS-домен.
 - Мини-приложение MAX и `window.WebApp`.
-- Отправка файлов, изображений и голосовых сообщений.
+- Приём и анализ пользовательских файлов, изображений и голосовых сообщений.
 - Отложенные рассылки.
 - Мультиязычные ответы и автоматический перевод.
 - Полноценная админ-панель.
