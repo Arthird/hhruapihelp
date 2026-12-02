@@ -18,7 +18,6 @@ def refresh_settings(tmp_path: Path) -> Settings:
     return Settings.model_validate(
         {
             "INTERNAL_API_TOKEN": "x" * 20,
-            "MAX_ADMIN_USER_IDS": "20",
             "KNOWLEDGE_INPUT_PATH": str(tmp_path / "openapi.yml"),
             "KNOWLEDGE_SOURCE_PATH": str(tmp_path / "openapi.md"),
             "KNOWLEDGE_PATH": str(tmp_path / "hh_api.md"),

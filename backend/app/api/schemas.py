@@ -80,21 +80,6 @@ class ClearOut(BaseModel):
     closed: int
 
 
-class AdminOut(BaseModel):
-    max_user_id: int
-    is_bootstrap: bool
-    created_by_max_user_id: int | None = None
-
-
-class AdminListOut(BaseModel):
-    admins: list[AdminOut]
-
-
-class AdminAddIn(BaseModel):
-    actor_max_user_id: int = Field(gt=0)
-    max_user_id: int = Field(gt=0)
-
-
 KnowledgeRefreshStatus = Literal[
     "queued",
     "running",
@@ -140,14 +125,3 @@ class ReadinessOut(BaseModel):
     database: bool
     active_knowledge_version_id: int | None = None
     refresh_status: str | None = None
-
-
-class AdminStatusOut(BaseModel):
-    is_admin: bool
-
-
-class AdminCommandAckIn(BaseModel):
-    actor_max_user_id: int = Field(gt=0)
-    update_type: str
-    update_timestamp: int
-    update_key: str = Field(min_length=1, max_length=255)

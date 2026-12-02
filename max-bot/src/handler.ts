@@ -98,9 +98,7 @@ export async function tryHandleAdminCommand(
   if (update.update_type !== "message_created") return false;
   const text = String(update.message?.body?.text ?? "").trim();
   const command = text.split(/\s+/, 1)[0]?.toLowerCase();
-  if (
-    !["/sync", "/sync_status", "/admin_list", "/admin_add", "/admin_remove"].includes(command ?? "")
-  ) {
+  if (!["/sync", "/sync_status"].includes(command ?? "")) {
     return false;
   }
   // Admin commands deliberately use the normal idempotent update endpoint. The backend

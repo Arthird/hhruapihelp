@@ -39,16 +39,6 @@ def test_short_internal_token_is_rejected() -> None:
         Settings.model_validate({"INTERNAL_API_TOKEN": "short"})
 
 
-def test_bootstrap_admin_ids_are_parsed() -> None:
-    settings = Settings.model_validate(
-        {
-            "INTERNAL_API_TOKEN": "x" * 20,
-            "MAX_ADMIN_USER_IDS": "30, 20,20",
-        }
-    )
-    assert settings.bootstrap_admin_max_user_ids == (20, 30)
-
-
 def test_admin_id_parses_and_blank_is_none() -> None:
     settings = Settings.model_validate(
         {
@@ -64,7 +54,23 @@ def test_admin_id_parses_and_blank_is_none() -> None:
     )
 
     assert settings.admin_id == 123
+    assert settings.is_admin(123)
+    assert not settings.is_admin(124)
     assert blank.admin_id is None
+    assert not blank.is_admin(123)
+
+
+def test_unknown_settings_are_ignored() -> None:
+    settings = Settings.model_validate(
+        {
+            "INTERNAL_API_TOKEN": "x" * 20,
+            "ADMIN_ID": "123",
+            "UNKNOWN_SETTING": "ignored",
+        }
+    )
+
+    assert settings.is_admin(123)
+    assert not settings.is_admin(456)
 
 
 def test_openapi_url_requires_https() -> None:

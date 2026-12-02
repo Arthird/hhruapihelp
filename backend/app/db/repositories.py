@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.db.models import (
-    Admin,
     Conversation,
     Feedback,
     KnowledgeRefreshJob,
@@ -22,76 +21,6 @@ from backend.app.db.models import (
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
-
-
-async def bootstrap_admins(session: AsyncSession, max_user_ids: tuple[int, ...]) -> None:
-    if not max_user_ids:
-        return
-    statement = (
-        insert(Admin)
-        .values([{"max_user_id": user_id, "is_bootstrap": True} for user_id in max_user_ids])
-        .on_conflict_do_nothing(index_elements=[Admin.max_user_id])
-    )
-    await session.execute(statement)
-    await session.execute(
-        update(Admin)
-        .where(Admin.max_user_id.in_(max_user_ids), Admin.is_bootstrap.is_(False))
-        .values(is_bootstrap=True)
-    )
-    await session.flush()
-
-
-async def is_admin(session: AsyncSession, max_user_id: int) -> bool:
-    table_admin = (
-        await session.scalar(select(Admin.max_user_id).where(Admin.max_user_id == max_user_id))
-        is not None
-    )
-    if table_admin:
-        return True
-    return bool(
-        await session.scalar(
-            select(MaxUser.is_admin).where(MaxUser.max_user_id == max_user_id)
-        )
-    )
-
-
-async def list_admins(session: AsyncSession) -> list[Admin]:
-    return list(
-        (await session.scalars(select(Admin).order_by(Admin.created_at, Admin.max_user_id))).all()
-    )
-
-
-async def add_admin(
-    session: AsyncSession,
-    *,
-    max_user_id: int,
-    created_by_max_user_id: int,
-) -> Admin:
-    admin = await session.scalar(select(Admin).where(Admin.max_user_id == max_user_id))
-    if admin is not None:
-        raise ValueError("Administrator already exists")
-    admin = Admin(
-        max_user_id=max_user_id,
-        is_bootstrap=False,
-        created_by_max_user_id=created_by_max_user_id,
-    )
-    session.add(admin)
-    await session.flush()
-    return admin
-
-
-async def remove_admin(session: AsyncSession, *, max_user_id: int) -> bool:
-    admin = await session.scalar(select(Admin).where(Admin.max_user_id == max_user_id))
-    if admin is None:
-        return False
-    if admin.is_bootstrap:
-        raise ValueError("Bootstrap administrator cannot be removed")
-    total = await session.scalar(select(func.count()).select_from(Admin))
-    if (total or 0) <= 1:
-        raise ValueError("Cannot remove the last administrator")
-    await session.execute(delete(Admin).where(Admin.max_user_id == max_user_id))
-    await session.flush()
-    return True
 
 
 async def upsert_user(
@@ -128,13 +57,6 @@ async def upsert_user(
     user.last_seen_at = now
     await session.flush()
     return user
-
-
-async def promote_admin(session: AsyncSession, *, max_user_id: int) -> None:
-    await bootstrap_admins(session, (max_user_id,))
-    await session.execute(
-        update(MaxUser).where(MaxUser.max_user_id == max_user_id).values(is_admin=True)
-    )
 
 
 async def upsert_chat(

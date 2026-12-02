@@ -121,10 +121,6 @@ class UpdateService:
             is_bot=bool(user_payload.get("is_bot", False)),
             locale=payload.get("user_locale"),
         )
-        if self._settings.admin_id == user.max_user_id and not user.is_admin:
-            await repo.promote_admin(session, max_user_id=user.max_user_id)
-            user.is_admin = True
-            await session.flush()
         chat = await repo.upsert_chat(
             session,
             max_chat_id=int(chat_payload["id"]),
@@ -578,7 +574,7 @@ class UpdateService:
                 inbound_message_id=inbound_message_id,
             )
 
-        is_admin = await repo.is_admin(session, conversation.user.max_user_id)
+        is_admin = self._settings.is_admin(user.max_user_id)
         if command in {"/start", "/help"}:
             lines = [
                 "Я помогаю с API HH.ru: методы, параметры, ошибки и примеры кода.",
@@ -591,9 +587,6 @@ class UpdateService:
                         "Администратору доступно:",
                         "/sync — запустить обновление базы знаний.",
                         "/sync_status — проверить состояние обновления.",
-                        "/admin_list — показать администраторов.",
-                        "/admin_add <max_user_id> — добавить администратора.",
-                        "/admin_remove <max_user_id> — удалить администратора.",
                     ]
                 )
             text = "\n".join(lines)
@@ -608,8 +601,6 @@ class UpdateService:
             )
         elif command == "/am_i_admin":
             text = f"{is_admin}, id: {user.max_user_id}"
-        elif command == "/update_knowledge" and is_admin:
-            text = "Этой ф-ии пока нет :/"
         else:
             text = "Неизвестная команда. Доступны /start, /help и /clear."
         return await self._complete_command(
@@ -627,18 +618,10 @@ class UpdateService:
         question: str,
     ) -> AdminCommandResult | None:
         command = question.split(maxsplit=1)[0].lower()
-        if command not in {"/sync", "/sync_status", "/admin_list", "/admin_add", "/admin_remove"}:
+        if command not in {"/sync", "/sync_status"}:
             return None
-        if not await repo.is_admin(session, conversation.user.max_user_id):
+        if not self._settings.is_admin(conversation.user.max_user_id):
             return AdminCommandResult(text="Недостаточно прав.")
-
-        if command == "/admin_list":
-            admins = await repo.list_admins(session)
-            lines = ["Администраторы:"]
-            for admin in admins:
-                suffix = " (bootstrap)" if admin.is_bootstrap else ""
-                lines.append(f"{admin.max_user_id}{suffix}")
-            return AdminCommandResult(text="\n".join(lines))
 
         if command == "/sync_status":
             job = await repo.get_latest_knowledge_refresh_job(session)
@@ -665,42 +648,6 @@ class UpdateService:
             if job.error_code:
                 lines.append(f"Ошибка: {job.error_code}")
             return AdminCommandResult(text="\n".join(lines))
-
-        if command in {"/admin_add", "/admin_remove"}:
-            parts = question.split(maxsplit=1)
-            if len(parts) != 2:
-                return AdminCommandResult(text=f"Использование: {command} <max_user_id>")
-            try:
-                max_user_id = int(parts[1].strip())
-            except ValueError:
-                return AdminCommandResult(
-                    text="MAX user ID должен быть целым положительным числом."
-                )
-            if max_user_id <= 0:
-                return AdminCommandResult(
-                    text="MAX user ID должен быть целым положительным числом."
-                )
-            if command == "/admin_add":
-                try:
-                    await repo.add_admin(
-                        session,
-                        max_user_id=max_user_id,
-                        created_by_max_user_id=conversation.user.max_user_id,
-                    )
-                except ValueError:
-                    return AdminCommandResult(text="Этот пользователь уже администратор.")
-                return AdminCommandResult(text=f"Администратор {max_user_id} добавлен.")
-            try:
-                removed = await repo.remove_admin(session, max_user_id=max_user_id)
-            except ValueError as exc:
-                return AdminCommandResult(text=str(exc))
-            return AdminCommandResult(
-                text=(
-                    f"Администратор {max_user_id} удалён."
-                    if removed
-                    else "Администратор с таким MAX user ID не найден."
-                )
-            )
 
         if self._knowledge_sync is None:
             return AdminCommandResult(text="Фоновый сервис знаний недоступен.")

@@ -136,5 +136,18 @@ test("tryHandleAdminCommand accepts only known admin commands", async () => {
     ),
     false
   );
+  for (const command of ["/unknown_admin_command", "/legacy_command 20"]) {
+    assert.equal(
+      await tryHandleAdminCommand(
+        {} as any,
+        {
+          ...update,
+          message: { ...update.message, body: { mid: `mid-${command}`, text: command } }
+        },
+        backend
+      ),
+      false
+    );
+  }
   assert.equal(submissions, 0);
 });

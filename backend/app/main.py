@@ -11,11 +11,6 @@ from sqlalchemy import text
 
 from backend.app.api.dependencies import require_internal_token
 from backend.app.api.schemas import (
-    AdminAddIn,
-    AdminCommandAckIn,
-    AdminListOut,
-    AdminOut,
-    AdminStatusOut,
     AttachmentOut,
     ClearOut,
     DeliveredOut,
@@ -29,6 +24,7 @@ from backend.app.api.schemas import (
     UpdateOut,
 )
 from backend.app.config import (
+    Settings,
     ensure_database_url,
     get_settings,
     validate_runtime_settings,
@@ -61,12 +57,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.session_factory = session_factory
     app.state.agent_cache = None
     app.state.agent_lock = asyncio.Lock()
-
-    if settings.admin_id is not None:
-        async with session_factory() as session:
-            await repo.promote_admin(session, max_user_id=settings.admin_id)
-            await session.commit()
-            logger.info("admin_initialized", admin_id=settings.admin_id)
 
     async def build_agent() -> HHDocsAgent:
         async with app.state.agent_lock:
@@ -106,9 +96,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.agent_cache = agent
 
     app.state.agent_factory = build_agent
-    async with session_factory() as session:
-        await repo.bootstrap_admins(session, settings.bootstrap_admin_max_user_ids)
-        await session.commit()
     app.state.knowledge_sync = KnowledgeSyncService(
         settings=settings,
         session_factory=session_factory,
@@ -315,124 +302,6 @@ async def clear_context(
     return ClearOut(closed=closed)
 
 
-@app.get(
-    "/internal/v1/admins/status",
-    response_model=AdminStatusOut,
-    dependencies=[Depends(require_internal_token)],
-)
-async def admin_status(
-    request: Request,
-    max_user_id: int = Query(gt=0),
-) -> AdminStatusOut:
-    async with request.app.state.session_factory() as session:
-        return AdminStatusOut(is_admin=await repo.is_admin(session, max_user_id))
-
-
-@app.post(
-    "/internal/v1/admins/commands/ack",
-    response_model=DeliveredOut,
-    dependencies=[Depends(require_internal_token)],
-)
-async def ack_admin_command(
-    payload: AdminCommandAckIn,
-    request: Request,
-) -> DeliveredOut:
-    async with request.app.state.session_factory() as session:
-        await _require_admin(session, payload.actor_max_user_id)
-        if not payload.update_key.startswith(f"{payload.update_type}:{payload.update_timestamp}:"):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid update key"
-            )
-        reserved = await repo.reserve_update(
-            session,
-            update_key=payload.update_key,
-            update_type=payload.update_type,
-            update_timestamp=payload.update_timestamp,
-            lease_seconds=request.app.state.settings.update_processing_lease_seconds,
-            max_attempts=request.app.state.settings.update_processing_max_attempts,
-        )
-        if reserved is not None:
-            await repo.complete_update(
-                session,
-                reserved,
-                conversation_id=None,
-                inbound_message_id=None,
-                outbound_message_id=None,
-                reply_text=None,
-                status="delivered",
-            )
-        await session.commit()
-    return DeliveredOut(delivered=True)
-
-
-@app.get(
-    "/internal/v1/admins",
-    response_model=AdminListOut,
-    dependencies=[Depends(require_internal_token)],
-)
-async def list_admins(request: Request, actor_max_user_id: int = Query(gt=0)) -> AdminListOut:
-    async with request.app.state.session_factory() as session:
-        await _require_admin(session, actor_max_user_id)
-        admins = await repo.list_admins(session)
-    return AdminListOut(
-        admins=[
-            AdminOut(
-                max_user_id=admin.max_user_id,
-                is_bootstrap=admin.is_bootstrap,
-                created_by_max_user_id=admin.created_by_max_user_id,
-            )
-            for admin in admins
-        ]
-    )
-
-
-@app.post(
-    "/internal/v1/admins",
-    response_model=AdminOut,
-    dependencies=[Depends(require_internal_token)],
-)
-async def add_admin(payload: AdminAddIn, request: Request) -> AdminOut:
-    async with request.app.state.session_factory() as session:
-        await _require_admin(session, payload.actor_max_user_id)
-        try:
-            admin = await repo.add_admin(
-                session,
-                max_user_id=payload.max_user_id,
-                created_by_max_user_id=payload.actor_max_user_id,
-            )
-            await session.commit()
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
-    assert admin is not None
-    return AdminOut(
-        max_user_id=admin.max_user_id,
-        is_bootstrap=admin.is_bootstrap,
-        created_by_max_user_id=admin.created_by_max_user_id,
-    )
-
-
-@app.delete(
-    "/internal/v1/admins/{max_user_id}",
-    response_model=DeliveredOut,
-    dependencies=[Depends(require_internal_token)],
-)
-async def remove_admin(
-    max_user_id: int,
-    request: Request,
-    actor_max_user_id: int = Query(gt=0),
-) -> DeliveredOut:
-    async with request.app.state.session_factory() as session:
-        await _require_admin(session, actor_max_user_id)
-        try:
-            removed = await repo.remove_admin(session, max_user_id=max_user_id)
-            await session.commit()
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
-    if not removed:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Administrator not found")
-    return DeliveredOut(delivered=True)
-
-
 @app.post(
     "/internal/v1/knowledge/refresh",
     response_model=KnowledgeRefreshOut,
@@ -442,8 +311,7 @@ async def refresh_knowledge(
     request: Request,
     actor_max_user_id: int = Query(gt=0),
 ) -> KnowledgeRefreshOut:
-    async with request.app.state.session_factory() as session:
-        await _require_admin(session, actor_max_user_id)
+    _require_admin(request.app.state.settings, actor_max_user_id)
     sync: KnowledgeSyncService = request.app.state.knowledge_sync
     started, job_id = await sync.start(trigger="command", actor_max_user_id=actor_max_user_id)
     async with request.app.state.session_factory() as session:
@@ -468,8 +336,8 @@ async def knowledge_status(
     request: Request,
     actor_max_user_id: int = Query(gt=0),
 ) -> KnowledgeStatusOut:
+    _require_admin(request.app.state.settings, actor_max_user_id)
     async with request.app.state.session_factory() as session:
-        await _require_admin(session, actor_max_user_id)
         job = await repo.get_latest_knowledge_refresh_job(session)
     if job is None:
         return KnowledgeStatusOut()
@@ -490,8 +358,8 @@ async def knowledge_status(
     )
 
 
-async def _require_admin(session: Any, max_user_id: int) -> None:
-    if not await repo.is_admin(session, max_user_id):
+def _require_admin(settings: Settings, max_user_id: int) -> None:
+    if not settings.is_admin(max_user_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator required")
 
 

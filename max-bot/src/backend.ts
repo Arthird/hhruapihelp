@@ -75,50 +75,6 @@ export class BackendClient {
     );
   }
 
-  async isAdmin(maxUserId: number): Promise<boolean> {
-    const query = new URLSearchParams({ max_user_id: String(maxUserId) });
-    const result = await this.request<{ is_admin: boolean }>(
-      `/internal/v1/admins/status?${query.toString()}`,
-      { method: "GET" }
-    );
-    return result.is_admin;
-  }
-
-  async admins(actorMaxUserId: number): Promise<AdminListResponse> {
-    const query = new URLSearchParams({ actor_max_user_id: String(actorMaxUserId) });
-    return this.request<AdminListResponse>(`/internal/v1/admins?${query.toString()}`, {
-      method: "GET"
-    });
-  }
-
-  async addAdmin(actorMaxUserId: number, maxUserId: number): Promise<void> {
-    await this.request("/internal/v1/admins", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ actor_max_user_id: actorMaxUserId, max_user_id: maxUserId })
-    });
-  }
-
-  async removeAdmin(actorMaxUserId: number, maxUserId: number): Promise<void> {
-    const query = new URLSearchParams({ actor_max_user_id: String(actorMaxUserId) });
-    await this.request(`/internal/v1/admins/${maxUserId}?${query.toString()}`, {
-      method: "DELETE"
-    });
-  }
-
-  async ackAdminCommand(payload: {
-    actor_max_user_id: number;
-    update_type: string;
-    update_timestamp: number;
-    update_key: string;
-  }): Promise<void> {
-    await this.request("/internal/v1/admins/commands/ack", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-  }
-
   private async request<T = unknown>(path: string, init: RequestInit): Promise<T> {
     let lastError: unknown;
     for (let attempt = 0; attempt < this.retryAttempts; attempt += 1) {
@@ -254,12 +210,3 @@ export type KnowledgeStatusResponse = {
   started_at: string | null;
   finished_at: string | null;
 };
-
-export type AdminListResponse = {
-  admins: Array<{
-    max_user_id: number;
-    is_bootstrap: boolean;
-    created_by_max_user_id: number | null;
-  }>;
-};
-
