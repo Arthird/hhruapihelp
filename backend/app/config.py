@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     hh_openapi_url: str = "https://api.hh.ru/openapi/specification/public"
     knowledge_input_path: Path = Path("doc_preparing/input/openapi.yml")
     knowledge_source_path: Path = Path("doc_preparing/output/openapi.md")
-    knowledge_path: Path = Path("backend/data/hh_api.md")
+    knowledge_path: Path = Path("runtime/knowledge/hh_api.md")
     widdershins_bin: Path = Path("doc_preparing/node_modules/.bin/widdershins")
     add_links_script: Path = Path("doc_preparing/add_links.mjs")
     knowledge_refresh_timeout_seconds: float = Field(default=120.0, gt=0)

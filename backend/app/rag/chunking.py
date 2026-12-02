@@ -42,7 +42,7 @@ def split_markdown(
     *,
     max_chars: int = 1200,
     overlap_chars: int = 150,
-    source: str = "hh_api.md",
+    source: str = "openapi.md",
 ) -> list[Chunk]:
     """Split Markdown by headings while keeping fenced code blocks together."""
 

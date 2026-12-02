@@ -97,7 +97,7 @@ async def create_service(
     session_factory: Any | None = None,
 ) -> tuple[UpdateService, CountingFactory]:
     version = KnowledgeVersion(
-        source_path="hh_api.md",
+        source_path="openapi.md",
         source_sha256="a" * 64,
         embedding_model="text-search-doc",
         embedding_dim=256,
