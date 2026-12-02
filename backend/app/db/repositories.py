@@ -42,9 +42,16 @@ async def bootstrap_admins(session: AsyncSession, max_user_ids: tuple[int, ...])
 
 
 async def is_admin(session: AsyncSession, max_user_id: int) -> bool:
-    return (
+    table_admin = (
         await session.scalar(select(Admin.max_user_id).where(Admin.max_user_id == max_user_id))
         is not None
+    )
+    if table_admin:
+        return True
+    return bool(
+        await session.scalar(
+            select(MaxUser.is_admin).where(MaxUser.max_user_id == max_user_id)
+        )
     )
 
 
@@ -124,6 +131,7 @@ async def upsert_user(
 
 
 async def promote_admin(session: AsyncSession, *, max_user_id: int) -> None:
+    await bootstrap_admins(session, (max_user_id,))
     await session.execute(
         update(MaxUser).where(MaxUser.max_user_id == max_user_id).values(is_admin=True)
     )
